@@ -1,0 +1,64 @@
+# Local Windows setup
+
+## Installation and source checkout
+
+The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. This repository is the source checkout used for development and private GitHub sync. The installed app has its own runtime, credentials, database, and outputs; changing this checkout does not automatically deploy changes to that installation.
+
+The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
+
+## Google Drive and Colab
+
+The local installation uses a personal Google Cloud OAuth Web application with this callback:
+
+```text
+http://127.0.0.1:8788/api/gpu/auth/google/callback
+```
+
+Google Drive API and Colab API must be enabled in the Google Cloud project. The OAuth app remains in External/Testing mode with the owner's account as a test user. Required scopes:
+
+```text
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/colaboratory
+```
+
+Import the private Web client JSON through Studio's Google app configuration, add an account alias, and authorize Drive and Colab separately. The active installation stores client and refresh-token secrets encrypted in its local database. Preserve its `.env` encryption key when backing up that database privately; neither belongs in Git.
+
+Safe configuration values for this setup:
+
+```dotenv
+SITE_URL=http://127.0.0.1:8788
+GPU_STORAGE=drive
+GPU_MODEL_CACHE=drive
+GPU_REAL_ENABLED=0
+GPU_MAX_RUNTIME_MINUTES=30
+GPU_DAILY_UNITS=10
+GPU_MONTHLY_UNITS=100
+GPU_MAX_JOB_UNITS=5
+GPU_UNIT_RATE=
+BIND_IP=127.0.0.1
+BIND_PORT=8788
+```
+
+The CU limits are application defaults, not a statement of the Google account's subscription allowance or remaining balance. Review them and set an appropriate CU-per-minute rate before enabling real compute.
+
+The app creates its model cache at `AI-Studio/owner/models` and environment cache at `AI-Studio/owner/runtime-cache` in Drive. These folders are ready in the active installation. **Models will be selected and installed later**; preparing model caches or running GPU smoke tests is not part of the repository sync.
+
+## Windows compatibility changes
+
+- `api/app/gpu/runtime_worker.py`: import `fcntl` inside the Linux worker's lock context rather than when a Windows controller imports the module.
+- `api/app/file_locks.py` and `api/app/db.py`: retain cross-process exclusion using `msvcrt` on Windows and `fcntl` on POSIX.
+- `api/app/launcher.py`: configure UTF-8 logs, initialize the schema before starting API/worker/watchdog processes, and report startup failures with a nonzero exit status.
+- `start.bat`: reopen an existing standalone app instead of starting a duplicate instance; select UTF-8 output.
+
+These changes are local to this installation and snapshot. Upstream updates may need them reapplied until equivalent fixes are included upstream.
+
+## Verification already completed
+
+- The standalone Windows download matched its published SHA-256 digest.
+- Launcher self-test printed `SELF_TEST_OK`; homepage and health endpoint returned HTTP 200.
+- Separate processes verified exclusion and release for dispatch, admission, and upload locks.
+- Drive and Colab OAuth connections were verified in the app.
+- Drive cache folders were created and a read-only Colab runtime-spec request succeeded.
+- No Colab runtime was allocated and no model weights were downloaded during setup.
+
+The backend can read the Colab subscription tier. The current Web OAuth response does not necessarily include the remaining compute-unit balance, and the frontend does not display a live remaining-credit card. Do not confuse the UI's configured daily limit with the account's real credits.
