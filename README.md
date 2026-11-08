@@ -17,7 +17,12 @@ See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration
 - Defer the Linux-only `fcntl` import until the remote Colab worker actually uses it.
 - Use Windows byte-range locks for local SQLite dispatch, admission, and upload coordination; keep POSIX file locks on Linux.
 - Write Unicode-safe launcher logs, initialize the database before starting child processes, and return a failing startup status when a child exits unexpectedly.
-- Preserve the packaged Windows `start.bat`, which reopens an already running instance. It requires the standalone distribution's Python runtime and executable; those binaries are deliberately excluded from this source repository.
+- `start.bat` supports both the packaged installation and a prepared source checkout. With no arguments it reopens an existing Studio on port 8788; explicit arguments are forwarded to the launcher. It preserves the launcher's exit status and works from other directories, including paths containing spaces.
+- New configurations default to Drive storage and model caching with real GPU use disabled. Generated passwords remain in `.env` and are not printed in launcher logs. Existing configuration is preserved.
+
+## Open the installed app
+
+Use the desktop shortcut or run `%USERPROFILE%\Apps\Colab-GPU-Studio\start.bat`. The active installation has its own credentials and runtime. Updates to this source checkout are synced to GitHub; they must be deployed separately to change the installed app.
 
 ## Run from source
 
@@ -28,16 +33,36 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 npm.cmd --prefix web ci
 npm.cmd --prefix web run build
-.\.venv\Scripts\python.exe scripts/init_env.py --site-url http://127.0.0.1:8788
+.\.venv\Scripts\python.exe scripts/init_env.py
 ```
 
-Edit the generated `.env` to set `GPU_STORAGE=drive` and `GPU_MODEL_CACHE=drive`; leave `GPU_REAL_ENABLED=0`. The initialization script generates private passwords and encryption keys and intentionally does not overwrite an existing configuration. Then start the local app:
+The generated `.env` uses `http://127.0.0.1:8788`, `GPU_STORAGE=drive`, `GPU_MODEL_CACHE=drive`, and `GPU_REAL_ENABLED=0`. The initialization script generates private passwords and encryption keys and refuses to overwrite existing configuration. Read the login password from `STUDIO_PASSWORD` in that file. Then start the local app:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.launcher
+.\start.bat
 ```
 
-Use a free local port if the standalone installation is already running on port 8788. A separate installation also needs its own matching OAuth callback configuration; this repository does not contain the active installation's credentials or database.
+Use a free local port if the standalone installation is already running on port 8788. For example, initialize a new checkout with `scripts/init_env.py --site-url http://127.0.0.1:8789`, then run `.\start.bat --port 8789`. If `.env` already exists, edit its `SITE_URL` to match that port. A separate installation also needs its own matching OAuth callback configuration; this repository does not contain the active installation's credentials or database.
+
+## Local verification
+
+Run the focused setup and launcher regressions after installing the Python dependencies:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_local_scripts.py -v
+npm.cmd --prefix web run test:contract
+```
+
+The historical full offline gate is `scripts/verify_offline.py`. It needs the optional Python test dependencies, frontend dependencies, and a Playwright Chromium installation:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[test]"
+npm.cmd --prefix web ci
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe scripts/verify_offline.py
+```
+
+The browser scripts use Playwright's installed Chromium by default. Set `OFFLINE_CHROMIUM` only to use a specific existing executable. Evidence directories are recreated automatically, paths are anchored to this checkout, and reports use UTF-8. The full gate launches isolated Mock servers with real GPU execution disabled and records results under `docs/offline-evidence/`; it does not use your Google account or allocate Colab compute. Historical upstream results do not establish that the full gate passes on this Windows checkout.
 
 ## Source control
 

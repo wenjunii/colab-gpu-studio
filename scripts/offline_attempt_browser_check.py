@@ -1,16 +1,18 @@
 """Browser retry acceptance against the isolated fail-first-start server."""
-import os
 import json
-from pathlib import Path
+import os
 
 import httpx
 from playwright.sync_api import sync_playwright
 
+from offline_helpers import browser_launch_options, evidence_dir
+
 BASE=os.environ.get('OFFLINE_BROWSER_BASE','http://127.0.0.1:18789')
+OUT=evidence_dir()
 assert BASE.startswith('http://127.0.0.1:'), 'local-only test origin required'
 assert httpx.get(BASE+'/api/health',trust_env=False).status_code==200
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=os.environ.get('OFFLINE_CHROMIUM','/opt/data/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome'),headless=True,args=['--no-sandbox'])
+    browser=p.chromium.launch(**browser_launch_options())
     context=browser.new_context(viewport={'width':390,'height':844},is_mobile=True)
     external=[]
     def route(request):
@@ -79,9 +81,9 @@ with sync_playwright() as p:
     detail.get_by_text('第 1 次',exact=False).wait_for()
     detail.get_by_text('第 2 次',exact=False).wait_for()
     assert '失败' in detail.inner_text() and '完成' in detail.inner_text()
-    page.screenshot(path='docs/offline-evidence/screenshots/retry-attempt-390.png')
+    page.screenshot(path=str(OUT/'screenshots/retry-attempt-390.png'))
     assert not external and not errors,(external,errors)
     report={'rejected_submit_keeps_dialog_and_key':True,'job_id_unchanged':True,'attempt_states':[a['state'] for a in attempts],'attempt_number':2,'verified_outputs':len(assets),'runtime_deleted':True,'page_errors':errors,'external_requests':external}
-    Path('docs/offline-evidence/attempt-browser-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+    (OUT/'attempt-browser-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2), encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False))
     browser.close()

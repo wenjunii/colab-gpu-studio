@@ -1,23 +1,18 @@
 """Real local browser + real local API/worker, with external browser traffic denied."""
 
-import os
 import json
-from pathlib import Path
+import os
 
 from playwright.sync_api import sync_playwright
 
+from offline_helpers import browser_launch_options, evidence_dir
+
 BASE = os.environ.get("OFFLINE_BROWSER_BASE", "http://127.0.0.1:18788")
-OUT = Path("docs/offline-evidence")
-OUT.mkdir(parents=True, exist_ok=True)
-(OUT / "screenshots").mkdir(exist_ok=True)
+OUT = evidence_dir()
 report = {"page_errors": [], "external_requests": [], "screens": [], "batch_requests": 0}
 assert BASE.startswith('http://127.0.0.1:'), 'local-only test origin required'
 with sync_playwright() as p:
-    browser = p.chromium.launch(
-        executable_path=os.environ.get("OFFLINE_CHROMIUM", "/opt/data/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome"),
-        headless=True,
-        args=["--no-sandbox"],
-    )
+    browser = p.chromium.launch(**browser_launch_options())
     context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
 
     def intercept(route):
@@ -109,7 +104,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="打开设置", exact=True).wait_for()
     report["session_survived_reload"] = True
     browser.close()
-(OUT / "browser-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+(OUT / "browser-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 overflow = [r for r in report["screens"] if r["scroll"] > r["width"]]
 print(
     json.dumps(

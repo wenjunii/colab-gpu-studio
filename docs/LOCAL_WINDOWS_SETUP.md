@@ -48,9 +48,11 @@ The app creates its model cache at `AI-Studio/owner/models` and environment cach
 - `api/app/gpu/runtime_worker.py`: import `fcntl` inside the Linux worker's lock context rather than when a Windows controller imports the module.
 - `api/app/file_locks.py` and `api/app/db.py`: retain cross-process exclusion using `msvcrt` on Windows and `fcntl` on POSIX.
 - `api/app/launcher.py`: configure UTF-8 logs, initialize the schema before starting API/worker/watchdog processes, and report startup failures with a nonzero exit status.
-- `start.bat`: reopen an existing standalone app instead of starting a duplicate instance; select UTF-8 output.
+- `start.bat`: reopen an existing Studio on port 8788 when no arguments are supplied; use the packaged executable or a source checkout's `.venv`, forward explicit arguments, and preserve exit status.
+- Source setup and first-launch defaults use Drive storage and model caching with real GPU execution disabled; newly generated credentials are not echoed to logs.
+- Offline browser checks use Playwright's platform browser or an explicit `OFFLINE_CHROMIUM` executable, recreate evidence folders after cleanup, and write UTF-8 reports. The offline gate resolves `npm.cmd` on Windows.
 
-These changes are local to this installation and snapshot. Upstream updates may need them reapplied until equivalent fixes are included upstream.
+The original compatibility fixes were applied to the installation and source snapshot. Later source updates require a separate deployment; the active installation's private configuration and runtime are preserved. Upstream updates may need these fixes reapplied until equivalent changes are included upstream.
 
 ## Verification already completed
 

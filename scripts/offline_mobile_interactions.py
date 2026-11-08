@@ -1,16 +1,17 @@
 """Focused synthetic mobile UI checks. No task submission or real provider calls."""
 import json
 import os
-from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from offline_helpers import browser_launch_options, evidence_dir
+
 BASE=os.environ.get('OFFLINE_BROWSER_BASE','http://127.0.0.1:18793')
 assert BASE.startswith('http://127.0.0.1:')
-OUT=Path('docs/offline-evidence')
+OUT=evidence_dir()
 report={'fixture':True,'physical_android_keyboard':False,'errors':[],'external':[]}
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=os.environ.get('OFFLINE_CHROMIUM','/opt/data/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome'),args=['--no-sandbox'])
+    browser=p.chromium.launch(**browser_launch_options())
     context=browser.new_context(viewport={'width':390,'height':844},is_mobile=True)
     def route(r):
         if r.request.url.startswith(BASE+'/'):
@@ -64,5 +65,5 @@ with sync_playwright() as p:
     report['viewer_closed']=True
     assert not report['errors'] and not report['external']
     browser.close()
-(OUT/'mobile-interactions.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+(OUT/'mobile-interactions.json').write_text(json.dumps(report,ensure_ascii=False,indent=2), encoding='utf-8')
 print(json.dumps(report,ensure_ascii=False))

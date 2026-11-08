@@ -28,20 +28,20 @@ def _ensure_env(root: Path, host: str, port: int, site_url: str | None) -> dict[
         from cryptography.fernet import Fernet
 
         resolved_url = (site_url or f"http://127.0.0.1:{port}").rstrip("/")
-        password = secrets.token_urlsafe(18)
         values = {
             "ENVIRONMENT": "production",
             "SITE_URL": resolved_url,
             "DATABASE_URL": "sqlite:///./data/studio.db",
             "DATA_DIR": "./data",
-            "STUDIO_PASSWORD": password,
+            "STUDIO_PASSWORD": secrets.token_urlsafe(24),
             "ENCRYPTION_KEY": Fernet.generate_key().decode(),
             "SESSION_SECRET": secrets.token_urlsafe(48),
             "STUDIO_API_TOKEN": secrets.token_urlsafe(40),
             "GPU_AGENT_TOKEN": secrets.token_urlsafe(40),
             "GPU_AGENT_OWNER_ID": "owner",
             "GPU_REAL_ENABLED": "0",
-            "GPU_STORAGE": "local",
+            "GPU_STORAGE": "drive",
+            "GPU_MODEL_CACHE": "drive",
             "GPU_MAX_RUNTIME_MINUTES": "30",
             "GPU_DAILY_UNITS": "10",
             "GPU_MONTHLY_UNITS": "100",
@@ -58,8 +58,7 @@ def _ensure_env(root: Path, host: str, port: int, site_url: str | None) -> dict[
             handle.write("\n".join(f"{k}={v}" for k, v in values.items()) + "\n")
         print("=" * 64)
         print("  首次启动：已自动生成配置文件 .env")
-        print(f"  初始登录密码 (STUDIO_PASSWORD): {password}")
-        print("  （密码保存在当前目录 .env 文件中，可随时查看或修改）")
+        print("  登录密码保存在 .env 的 STUDIO_PASSWORD 中；不会在日志回显。")
         print("=" * 64)
 
     config: dict[str, str] = {}
