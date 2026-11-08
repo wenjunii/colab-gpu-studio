@@ -583,7 +583,7 @@ Content-Type: application/json
 - `api/app/gpu/inputs.py`、`api/app/storage.py`：素材格式、参考图绑定及大小限制。
 - `api/app/gpu/templates/builtin/minimax-h3-ref2v-1.4.0.json`：本文 H3 参数。
 
-随包 `api-evidence/` 提供 `验证记录.json` 与对应基线导出的 `openapi.json`。需要复核时，在完整源码已安装测试依赖的环境执行：
+历史基线的 `验证记录.json` 与 `openapi.json` 可在[固定上游快照](https://github.com/TizenryA/colab-gpu-studio/tree/761f6bb2086ff852e078c37ca8e3e18aee4237d2/docs/api-evidence)查看；本地生成的 JSON 已忽略，不再随源码同步。以下脚本核验其声明的历史文档基线，并非当前版本验收；当前运行服务的 schema 请查看其 `/openapi.json`。需要复核历史基线时，在完整源码已安装测试依赖的环境执行：
 
 ```bash
 DOCS_SOURCE_ROOT=/path/to/colab-gpu-studio \

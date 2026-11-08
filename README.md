@@ -1,6 +1,6 @@
 # Colab GPU Studio — private workspace
 
-Source for the personal Windows installation of Colab GPU Studio, based on upstream **v0.2.15** with local Windows compatibility fixes. The original project is [TizenryA/colab-gpu-studio](https://github.com/TizenryA/colab-gpu-studio); its README is preserved in [README.upstream.md](README.upstream.md), and its English guide is [README.en.md](README.en.md).
+Source for the personal Windows installation of Colab GPU Studio, based on upstream **v0.2.15** with local Windows compatibility fixes. The original project is [TizenryA/colab-gpu-studio](https://github.com/TizenryA/colab-gpu-studio); the original [README](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.md) and [English guide](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.en.md) are available at the imported commit.
 
 ## Current setup
 
@@ -42,5 +42,9 @@ Use a free local port if the standalone installation is already running on port 
 ## Source control
 
 Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weights, logs, and generated outputs out of Git. `.gitignore` and `.dockerignore` cover the local installation artifacts. Only source code, dependency locks, configuration examples, upstream reference material, and sanitized setup documentation are synced.
+
+Sync completed, verified task changes to the private repository after routine cleanup. GitHub Actions is disabled for this repository; verification runs locally. Generated validation reports and test screenshots are ignored so repeated checks do not create sync churn. Historical upstream reports remain accessible at the pinned source commit.
+
+Project instructions in [AGENTS.md](AGENTS.md) carry forward automatic cleanup and task-end sync. Cleanup happens as part of each task; there is no background cleanup schedule.
 
 Upstream provenance is recorded in [UPSTREAM.md](UPSTREAM.md). The upstream **AGPL-3.0** license and notices are preserved in [LICENSE](LICENSE).

@@ -48,3 +48,10 @@ outputs/
 *.safetensors
 *.gguf
 *.ckpt
+
+# Regenerable validation artifacts; retain authored notes and scripts
+/docs/offline-evidence/*.json
+/docs/offline-evidence/*.txt
+/docs/offline-evidence/screenshots/*
+!/docs/offline-evidence/screenshots/.gitkeep
+/docs/api-evidence/*.json

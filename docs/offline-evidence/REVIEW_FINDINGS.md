@@ -1,5 +1,7 @@
 # 独立审查与修复
 
+> 上游历史记录，不代表当前 Windows 安装的审查结论。文中生成报告已从本地源码副本移除；原始文件见[固定上游快照](https://github.com/TizenryA/colab-gpu-studio/tree/761f6bb2086ff852e078c37ca8e3e18aee4237d2/docs/offline-evidence)。
+
 独立审查 deleg_50ca8c6e 返回4项问题，不是APPROVED结论。
 
 1. 批次子任务缺request_body：已修复。使用原始Job请求保存，既有retry接口回归通过。

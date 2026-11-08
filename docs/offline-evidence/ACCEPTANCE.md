@@ -1,5 +1,7 @@
 # 本地验收边界（未完成整份规格）
 
+> 上游历史记录，不代表当前 Windows 安装的验收结果。文中生成报告及截图已从本地源码副本移除；原始文件见[固定上游快照](https://github.com/TizenryA/colab-gpu-studio/tree/761f6bb2086ff852e078c37ca8e3e18aee4237d2/docs/offline-evidence)。
+
 版本0.1.31-dev.1。未部署，未调用真实Google业务或Runtime。验收基于本地隔离API、SQLite、真实浏览器及Mock provider/executor。
 
 - 最新全量131项通过，Ruff、前端契约、TypeScript构建与70组浏览器检查通过。
