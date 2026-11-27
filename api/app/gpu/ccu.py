@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 from pathlib import Path
@@ -42,20 +43,19 @@ _ASSIGNMENT_KEYS = ("assignmentsCount", "assignments_count", "activeAssignments"
 
 
 def _number(payload: Any, keys: tuple[str, ...], depth: int = 0) -> float | None:
-    """Find the first numeric value for any key, peeking one level into dicts."""
+    """Find a finite, nonnegative numeric value in a subscription response."""
     if not isinstance(payload, dict) or depth > 2:
         return None
     for key in keys:
         value = payload.get(key)
-        if isinstance(value, bool):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             continue
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            try:
-                return float(value)
-            except ValueError:
-                continue
+        try:
+            number = float(value)
+        except (OverflowError, ValueError):
+            continue
+        if math.isfinite(number) and number >= 0:
+            return number
     for value in payload.values():
         if isinstance(value, dict):
             found = _number(value, keys, depth + 1)

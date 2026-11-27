@@ -1,11 +1,16 @@
-"""A bounded CUDA-only feasibility job, governed by the same scheduler and budget."""
+"""Read-only Colab credits and bounded CUDA feasibility checks."""
 
-from fastapi import APIRouter, Depends, Request
+import os
+import time
+from contextlib import closing
+
+from fastapi import APIRouter, Depends, Query, Request
 
 from .common import APIError, admin, current_user, get_store, ok
+from .gpu.ccu import normalize_subscription
 from .gpu.colab import GoogleColabProvider
 from .gpu.compute import GpuConfig
-from .gpu.google import GoogleService
+from .gpu.google import GoogleError, GoogleOAuthError, GoogleService
 from .gpu.manifest import digest
 from .gpu.repository import Repository
 
@@ -53,6 +58,40 @@ def _provider(repo, owner_id: str, account_id: str | None):
         if "account_id" not in str(exc):
             raise
         return GoogleColabProvider(repo, owner_id)
+
+
+@router.get("/compute/credits")
+def colab_credits(
+    request: Request,
+    account_id: str = Query(min_length=1),
+    user=Depends(current_user),
+    st=Depends(get_store),
+):
+    if os.getenv("STUDIO_OFFLINE_TEST") == "1":
+        raise APIError("OFFLINE_MODE", "离线模式无法查询 Colab 余额", 409)
+    repo = Repository(st)
+    _require_account(repo, user["id"], account_id, require_allocation=False)
+    try:
+        with closing(GoogleColabProvider(repo, user["id"], account_id=account_id)) as provider:
+            payload = provider.subscription()
+    except GoogleOAuthError as exc:
+        raise APIError("COLAB_REAUTH_REQUIRED", "请在设置中重新连接该 Colab 账号", 409) from exc
+    except GoogleError as exc:
+        raise APIError("COLAB_CREDITS_UNAVAILABLE", "无法查询 Colab 余额，请稍后重试", 502, True) from exc
+
+    subscription = payload.get("subscription")
+    tier = subscription.get("tier") if isinstance(subscription, dict) else payload.get("tier")
+    # Display only plan names understood by the app, without inferring a plan from CU.
+    plan = {
+        "SUBSCRIPTION_TIER_NONE": "Free",
+        "SUBSCRIPTION_TIER_PRO": "Pro",
+        "SUBSCRIPTION_TIER_PRO_PLUS": "Pro+",
+    }.get(tier) if isinstance(tier, str) else None
+    return ok({
+        "balance": normalize_subscription(payload)["balance"],
+        "plan": plan,
+        "checked_at": time.time(),
+    }, request)
 
 
 @router.post("/admin/compute/smoke")

@@ -34,6 +34,16 @@ def test_normalize_subscription_supports_tunnel_and_rest_shapes():
     assert ccu.normalize_subscription({}) == {"balance": None, "rate": None, "assignments": None}
 
 
+def test_normalize_subscription_rejects_invalid_amounts_but_preserves_zero():
+    assert ccu.normalize_subscription({
+        "currentBalance": "NaN",
+        "paidComputeUnitsBalance": -1,
+        "consumptionRateHourly": "Infinity",
+        "assignmentsCount": True,
+        "subscription": {"currentBalance": 0},
+    }) == {"balance": 0, "rate": None, "assignments": None}
+
+
 def test_reconcile_never_invents_or_returns_negative():
     assert ccu.reconcile(2500.0, 2499.825) == pytest.approx(0.175)
     assert ccu.reconcile(10, 11) is None

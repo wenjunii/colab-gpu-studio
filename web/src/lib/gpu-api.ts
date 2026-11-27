@@ -84,10 +84,12 @@ export interface GpuJob {
 export interface GpuEvent { id?: string; state?: string; event_type?: string; message?: string; progress?: number; created_at?: string; payload?: Record<string, unknown>; [key: string]: unknown; }
 export interface GalleryAsset { id: string; project_id: string; mime: string; filename?: string; thumbnail_url?: string; download_url?: string; favorite?: boolean; gpu_job_id?: string; source_job_id?: string; mock?: boolean; metadata?: Record<string, unknown>; [key: string]: unknown; }
 export interface CcuSnapshot { alias?: string | null; balance?: number | null; rate?: number | null; assignments?: number | null; active_jobs?: number | null; active_leases?: number | null; sampled_at?: number | null; error?: string; }
+export interface ColabCredits { balance: number | null; plan: string | null; checked_at: number; }
 export interface CcuAnomaly { account_id: string; alias?: string | null; assignments?: number | null; first_seen?: number | null; last_seen?: number | null; resolved_at?: number | null; }
 export interface UsageReconciliationRow { job_id?: string; state?: string | null; estimated_units?: number | null; actual_units?: number | null; ccu_attribution?: string | null; ccu_source?: string | null; }
 export interface GpuUsage {
   estimated_units?: number | null;
+  daily_estimated_units?: number | null;
   actual_units?: number | null;
   unit_rate?: number | null;
   daily_limit?: number | null;
@@ -112,7 +114,7 @@ export interface GpuUsage {
   };
   [key: string]: unknown;
 }
-export interface GpuSettings { provider_default?: Provider; real_enabled?: boolean; google?: { colab?: { connected?: boolean; configured?: boolean; scopes?: string[] }; drive?: { connected?: boolean; configured?: boolean; scopes?: string[] } }; budget?: Record<string, unknown>; storage?: string; [key: string]: unknown; }
+export interface GpuSettings { provider_default?: Provider; real_enabled?: boolean; offline_mode?: boolean; google?: { colab?: { connected?: boolean; configured?: boolean; scopes?: string[] }; drive?: { connected?: boolean; configured?: boolean; scopes?: string[] } }; budget?: GpuUsage; storage?: string; model_cache?: 'drive' | 'off'; [key: string]: unknown; }
 export interface ComputeSpec {
   id?: string;
   name?: string;
@@ -247,6 +249,8 @@ export const cancelGpuJob = (id: string) => apiFetch<GpuJob>(`/api/gpu/jobs/${en
 export const retryGpuJob = (id: string, idempotencyKey: string) => apiFetch<GpuJob>(`/api/gpu/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({}) });
 export const getGpuGallery = (projectId: string) => apiFetch<GalleryAsset[]>(`/api/gpu/gallery?project_id=${encodeURIComponent(projectId)}`);
 export const getGpuUsage = () => apiFetch<GpuUsage>('/api/gpu/usage');
+export const getColabCredits = (accountId: string) =>
+  apiFetch<ColabCredits>('/api/gpu/compute/credits?' + new URLSearchParams({ account_id: accountId }));
 export const getGpuSettings = () => apiFetch<GpuSettings>('/api/gpu/settings');
 export const getGpuComputeSpecs = (provider: Provider, accountId?: string | null) => {
   const query = `provider=${encodeURIComponent(provider)}`;

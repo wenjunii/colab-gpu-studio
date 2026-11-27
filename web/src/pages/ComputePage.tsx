@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Cpu, Layers, Monitor, Cloud, HardDrive, Leaf, Boxes, Sparkles, ChevronDown, Info, Square, Search } from 'lucide-react';
+import { Cpu, Layers, Monitor, HardDrive, Leaf, Boxes, Sparkles, ChevronDown, Info, Square, Search } from 'lucide-react';
 import type { ComputeSpec, GpuSettings, GpuUsage } from '../lib/gpu-api';
 import { ComputeSpecs } from '../components/ComputeSpecs';
 import { InstanceCenter } from '../components/InstanceCenter';
-import type { GpuInstance } from '../components/AccountDirectory';
+import type { GpuAccount, GpuInstance } from '../components/AccountDirectory';
+import { ColabCreditsCard } from '../components/ColabCreditsCard';
 import { Card } from '../components/ui';
 import { STRATEGIES } from '../lib/labels';
 import styles from '../gpu.module.css';
@@ -12,10 +13,11 @@ import { cuNumber, shown } from '../lib/ui-helpers';
 const STRATEGY_ICON = { save: Leaf, batch: Boxes, smart: Sparkles } as const;
 
 export function ComputePage({
-  settings, usage, instances = [], onStop, onCheck, onContinue, onOpenWorkbench, onRefreshInstances, loadingStop, loadingCheck, specs = [], specsNote = '', error = '',
+  settings, usage, accounts = [], instances = [], onStop, onCheck, onContinue, onOpenWorkbench, onRefreshInstances, loadingStop, loadingCheck, specs = [], specsNote = '', error = '',
 }: {
   settings: GpuSettings | null;
   usage: GpuUsage | null;
+  accounts?: GpuAccount[];
   instances?: GpuInstance[];
   onStop?: () => void;
   onCheck?: () => void;
@@ -31,9 +33,12 @@ export function ComputePage({
   const [open, setOpen] = useState<string>('');
   const realEnabled = Boolean(settings?.real_enabled) && settings?.offline_mode !== true;
   const activeCount = Number(usage?.active_runtimes ?? 0);
-  const estimated = usage?.estimated_units;
+  const estimated = usage?.daily_estimated_units;
   const actual = usage?.actual_units;
-  const limit = usage?.daily_limit || settings?.budget?.daily_units;
+  const dailyLimit = usage?.daily_limit ?? settings?.budget?.daily_limit;
+  const monthlyLimit = usage?.monthly_limit ?? settings?.budget?.monthly_limit;
+  const outputStorage = settings?.storage === 'drive' ? 'Google 云盘' : settings?.storage === 'local' ? '本站服务器' : '—';
+  const modelCache = settings?.model_cache === 'drive' ? 'Google 云盘' : settings?.model_cache === 'off' ? '未启用' : '—';
   const recon = usage?.reconciliation;
   const unresolved = (usage?.ccu?.anomalies || []).filter((item) => !item.resolved_at);
 
@@ -45,22 +50,23 @@ export function ComputePage({
       </div>
 
       <Card icon={<Monitor size={17} strokeWidth={1.6} aria-hidden />} title="当前环境" aside={<span className={`pill ${realEnabled ? 'solid' : ''}`}>{realEnabled ? '真实 GPU' : '模拟模式'}</span>}>
-        <p className="muted small">{realEnabled ? '任务会在 Google Colab 的 GPU 上真实运行。' : '现在是本地模拟，不会连接 Colab，也不会扣 CU。'}</p>
+        <p className="muted small">{realEnabled ? '任务会在 Google Colab 的 GPU 上真实运行。' : '生成任务使用本地模拟，不会启动 Colab 运行时或扣 CU。'}</p>
         <div className={styles.triple}>
-          <div><small className="muted">真实 GPU</small><strong>{realEnabled ? '已启用' : '未启用'}</strong></div>
           <div><small className="muted">在线机器</small><strong>{activeCount}</strong></div>
-          <div><small className="muted">文件存放</small><strong>{settings?.storage === 'drive' ? 'Google 云盘' : '本站服务器'}</strong></div>
+          <div><small className="muted">生成结果配置</small><strong>{outputStorage}</strong></div>
+          <div><small className="muted">模型缓存配置</small><strong>{modelCache}</strong></div>
         </div>
       </Card>
 
-      <Card icon={<HardDrive size={17} strokeWidth={1.6} aria-hidden />} title="CU 用量">
+      <ColabCreditsCard accounts={accounts} offline={settings?.offline_mode === true} />
+
+      <Card icon={<HardDrive size={17} strokeWidth={1.6} aria-hidden />} title="Studio 用量与预算">
         <div className={styles.grid2}>
-          <div className={styles.statBox}><small className="muted">今日预估</small><strong>{cuNumber(estimated)}<em> CU</em></strong>{!realEnabled && <small className="muted">模拟估算</small>}</div>
-          <div className={styles.statBox}><small className="muted">实际扣除</small><strong>{cuNumber(actual)}<em> CU</em></strong>{(actual === null || actual === undefined) && <small className="muted">暂无数据</small>}</div>
-          <div className={styles.statBox}><small className="muted">每日上限</small><strong>{shown(limit)}<em> CU</em></strong></div>
-          <div className={styles.statBox}><small className="muted">在线机器</small><strong>{activeCount}</strong></div>
+          <div className={styles.statBox}><small className="muted">近 24 小时估算</small><strong>{cuNumber(estimated)}<em> CU</em></strong></div>
+          <div className={styles.statBox}><small className="muted">累计实测扣费</small><strong>{cuNumber(actual)}<em> CU</em></strong></div>
+          <div className={styles.statBox}><small className="muted">Studio 日预算</small><strong>{shown(dailyLimit)}<em> CU</em></strong></div>
+          <div className={styles.statBox}><small className="muted">Studio 月预算</small><strong>{shown(monthlyLimit)}<em> CU</em></strong></div>
         </div>
-        <p className="muted small">这里的数字是站内按用时估算的，不是 Google 账单。实际余额以 Colab 官网为准。</p>
       </Card>
 
       <Card icon={<HardDrive size={17} strokeWidth={1.6} aria-hidden />} title="扣费对账（Google 实测）">
