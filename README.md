@@ -8,7 +8,7 @@ Source for the personal Windows installation of Colab GPU Studio, based on upstr
 - **Model installation is deferred.** No model weights are included in this repository.
 - **Real GPU use is disabled** until a model, CU rate, and spending budget are selected.
 - Google Drive and Colab OAuth connections were verified in the local installation. Credentials and the account database remain on that machine and are not backed up by Git.
-- The source checkout's **Compute** page shows Studio's daily and monthly budgets and the configured destinations for outputs and model caching. Select a connected Colab account and choose **Check balance** to request its balance from Google. The check works in normal Studio mode with real GPU execution disabled. Some Web OAuth accounts receive only a plan tier. In that case, use the Google Colab link to view the balance on the account.
+- The **Compute (算力)** page shows Studio's daily and monthly budgets and where outputs and models are configured to go. **Check balance (查询余额)** reads the selected Colab account's balance. The read works with real GPU execution disabled. If Google returns only your plan, use the Google Colab link to view your balance.
 
 See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration and validation details.
 
@@ -23,7 +23,25 @@ See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration
 
 ## Open the installed app
 
-Use the desktop shortcut or run `%USERPROFILE%\Apps\Colab-GPU-Studio\start.bat`. The active installation has its own credentials and runtime. Updates to this source checkout are synced to GitHub; they must be deployed separately to change the installed app.
+Use the desktop shortcut or run `%USERPROFILE%\Apps\Colab-GPU-Studio\start.bat`. Once Studio starts, open [the local web UI](http://127.0.0.1:8788/).
+
+If the balance check asks you to reconnect, open **Settings (设置) → Google accounts (Google 账号)** and choose **Reauthorize (重新授权)** or **Authorize (授权)** on the **Colab** row. Sign in to the same Google account, then return to **Compute → Check balance**.
+
+## Update the Windows standalone app
+
+The updater applies the credits dashboard to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check that the installation matches the source package.
+
+```powershell
+py -3.11 scripts\update_standalone.py --check
+```
+
+Stop Studio and run the updater. Pass `--install-dir` followed by the installation path if you installed Studio elsewhere.
+
+```powershell
+py -3.11 scripts\update_standalone.py
+```
+
+The script builds from the current Git commit in a temporary directory, applies the credits backend and web files, and saves the replaced files in a code backup under the installation's `backups/` folder. The installed `.env`, database, and bundled runtime stay in place. Restart Studio with `start.bat` after the update finishes.
 
 ## Run from source
 

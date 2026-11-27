@@ -136,7 +136,8 @@ def main(argv=None):
         env = clean_environment(scratch)
         run(
             [sys.executable, "-m", "ruff", "check", "--no-cache", "api", "tests",
-             "scripts/verify_offline.py", "scripts/offline_compute_browser_check.py", "scripts/offline_server.py"],
+             "scripts/verify_offline.py", "scripts/offline_compute_browser_check.py", "scripts/offline_server.py",
+             "scripts/update_standalone.py"],
             env, OUT / "ruff.log",
         )
         tests = COMPUTE_TESTS if args.compute else ()
