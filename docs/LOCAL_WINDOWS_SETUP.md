@@ -63,4 +63,4 @@ The original compatibility fixes were applied to the installation and source sna
 - Drive cache folders were created and a read-only Colab runtime-spec request succeeded.
 - No Colab runtime was allocated and no model weights were downloaded during setup.
 
-The backend can read the Colab subscription tier. The current Web OAuth response does not necessarily include the remaining compute-unit balance, and the frontend does not display a live remaining-credit card. Do not confuse the UI's configured daily limit with the account's real credits.
+The updated source checkout displays the configured model cache and output destinations on **Compute**. **Check balance** reads the selected account's Colab subscription without allocating a runtime or consuming CU. If Google provides only the plan tier, Studio shows the balance as unavailable and links to Colab. The Studio daily and monthly budgets appear separately from that account balance.

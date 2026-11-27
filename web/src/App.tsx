@@ -874,6 +874,7 @@ export default function App() {
           <ComputePage
             settings={settings}
             usage={usage}
+            accounts={accounts}
             instances={instances}
             onContinue={continueInstance}
             onOpenWorkbench={openInstanceWorkbench}

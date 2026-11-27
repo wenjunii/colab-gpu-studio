@@ -188,13 +188,16 @@ class GoogleColabProvider:
             info = self._tunnel_json(self._tunnel_request("GET", "/tun/m/ccu-info"))
             return {
                 "name": "subscription",
-                "tier": "SUBSCRIPTION_TIER_PRO" if float(info.get("currentBalance") or 0) > 0 else "SUBSCRIPTION_TIER_NONE",
-                "paidComputeUnitsBalance": info.get("currentBalance", 0),
-                "consumptionRateHourly": info.get("consumptionRateHourly", 0),
-                "assignmentsCount": info.get("assignmentsCount", 0),
+                "tier": info.get("tier"),
+                "paidComputeUnitsBalance": info.get("currentBalance"),
+                "consumptionRateHourly": info.get("consumptionRateHourly"),
+                "assignmentsCount": info.get("assignmentsCount"),
                 "eligibleGpus": info.get("eligibleGpus", []),
             }
-        return self._json(self._request("GET", "/v1beta/subscription"))
+        response = self._request("GET", "/v1beta/subscription")
+        if response.status_code == 404:
+            raise ColabError("Colab 订阅信息暂不可用")
+        return self._json(response)
 
     def list_runtimes(self):
         if self._is_cli_tunnel():

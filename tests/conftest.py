@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import sys
 import tempfile
 import traceback
 from pathlib import Path
@@ -15,6 +16,8 @@ os.environ.update(GPU_REAL_ENABLED="0", GPU_STORAGE="local", DATABASE_URL="sqlit
 COUNTS = dict(real_runtime_create_count=0, real_runtime_delete_count=0,
               real_mcp_call_count=0, real_colab_oauth_call_count=0)
 ATTEMPTS = []
+_CONNECT = socket.socket.connect
+_SOCKETPAIR_CODE = getattr(socket.socketpair, "__code__", None)
 
 
 def deny(*args, **kwargs):
@@ -33,13 +36,24 @@ def deny(*args, **kwargs):
     raise AssertionError("Offline test forbids real outbound network: " + "".join(ATTEMPTS[-1]["stack"]))
 
 
+def guarded_connect(sock, address):
+    # Windows asyncio wakes its loop with a socketpair implemented in Python.
+    if (
+        os.name == "nt"
+        and sys._getframe(1).f_code is _SOCKETPAIR_CODE
+        and isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1")
+    ):
+        return _CONNECT(sock, address)
+    return deny(sock, address)
+
+
 @pytest.fixture(autouse=True)
 def offline_gate(monkeypatch, tmp_path):
     from app.config import settings
     monkeypatch.setenv("GPU_REAL_ENABLED", "0")
     monkeypatch.setenv("GPU_STORAGE", "local")
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(socket.socket, "connect", deny)
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", deny)
     monkeypatch.setattr(socket, "create_connection", deny)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny)

@@ -8,7 +8,7 @@ Source for the personal Windows installation of Colab GPU Studio, based on upstr
 - **Model installation is deferred.** No model weights are included in this repository.
 - **Real GPU use is disabled** until a model, CU rate, and spending budget are selected.
 - Google Drive and Colab OAuth connections were verified in the local installation. Credentials and the account database remain on that machine and are not backed up by Git.
-- The current web UI shows app spending budgets, not the account's live remaining Colab credit balance. The connected Web OAuth subscription response can report the plan tier without a remaining balance.
+- The source checkout's **Compute** page shows Studio's daily and monthly budgets and the configured destinations for outputs and model caching. Select a connected Colab account and choose **Check balance** to request its balance from Google. The check works in normal Studio mode with real GPU execution disabled. Some Web OAuth accounts receive only a plan tier. In that case, use the Google Colab link to view the balance on the account.
 
 See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration and validation details.
 
@@ -17,6 +17,7 @@ See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration
 - Defer the Linux-only `fcntl` import until the remote Colab worker actually uses it.
 - Use Windows byte-range locks for local SQLite dispatch, admission, and upload coordination; keep POSIX file locks on Linux.
 - Write Unicode-safe launcher logs, initialize the database before starting child processes, and return a failing startup status when a child exits unexpectedly.
+- The frontend builds on case-insensitive Windows filesystems. Offline API tests allow Windows asyncio's internal socket pair while keeping external HTTP and socket connections blocked.
 - `start.bat` supports both the packaged installation and a prepared source checkout. With no arguments it reopens an existing Studio on port 8788; explicit arguments are forwarded to the launcher. It preserves the launcher's exit status and works from other directories, including paths containing spaces.
 - New configurations default to Drive storage and model caching with real GPU use disabled. Generated passwords remain in `.env` and are not printed in launcher logs. Existing configuration is preserved.
 
@@ -53,13 +54,13 @@ Run the focused setup and launcher regressions after installing the Python depen
 npm.cmd --prefix web run test:contract
 ```
 
-The historical full offline gate is `scripts/verify_offline.py`. It needs the optional Python test dependencies, frontend dependencies, and a Playwright Chromium installation:
+Run the full offline gate under Linux or WSL. Some artifact tests require the POSIX `fcntl` module. Set up the optional Python test dependencies, frontend dependencies, and Playwright Chromium in that environment:
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[test]"
-npm.cmd --prefix web ci
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe scripts/verify_offline.py
+```bash
+python -m pip install -e ".[test]"
+npm --prefix web ci
+python -m playwright install chromium
+python scripts/verify_offline.py
 ```
 
 The browser scripts use Playwright's installed Chromium by default. Set `OFFLINE_CHROMIUM` only to use a specific existing executable. Evidence directories are recreated automatically, paths are anchored to this checkout, and reports use UTF-8. The full gate launches isolated Mock servers with real GPU execution disabled and records results under `docs/offline-evidence/`; it does not use your Google account or allocate Colab compute. Historical upstream results do not establish that the full gate passes on this Windows checkout.
