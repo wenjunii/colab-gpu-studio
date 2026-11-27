@@ -16,6 +16,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from offline_helpers import ROOT, npm_executable
 
 VERSION = "0.2.15"
+# The packaged runtime and this verified credits build share the original dependency lock.
+CREDITS_REVISION = "bdc3c644d8a179bd9a8a61fe9ec16174c3456ab2"
 BACKEND_FILES = (
     "api/app/main.py",
     "api/app/compute_routes.py",
@@ -196,7 +198,7 @@ def main():
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
     root = args.install_dir.resolve(strict=True)
-    revision = git_read("rev-parse", "HEAD").decode("ascii").strip()
+    revision = CREDITS_REVISION
     check_installation(root, revision)
     active = studio_running(root)
     if args.check:

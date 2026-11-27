@@ -29,7 +29,7 @@ If the balance check asks you to reconnect, open **Settings (设置) → Google 
 
 ## Update the Windows standalone app
 
-The updater applies the credits dashboard to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check that the installation matches the source package.
+The updater applies the credits dashboard to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check whether the installation supports this update.
 
 ```powershell
 py -3.11 scripts\update_standalone.py --check
@@ -41,11 +41,11 @@ Stop Studio and run the updater. Pass `--install-dir` followed by the installati
 py -3.11 scripts\update_standalone.py
 ```
 
-The script builds from the current Git commit in a temporary directory, applies the credits backend and web files, and saves the replaced files in a code backup under the installation's `backups/` folder. The installed `.env`, database, and bundled runtime stay in place. Restart Studio with `start.bat` after the update finishes.
+The script builds the credits dashboard from the verified snapshot for the v0.2.15 package. It builds in a temporary directory, applies the backend and web files, and saves the replaced files in the installation's `backups/` folder. Restart Studio with `start.bat` after the update finishes. Python library upgrades use a separate runtime update.
 
 ## Run from source
 
-Requires Python 3.11+, Node.js/npm, and Git. The installed standalone app is separate from this checkout.
+Requires 64-bit Python 3.11+ on Windows, Node.js/npm, and Git. Source installs use the dependencies in `pyproject.toml` and Docker uses the export in `requirements.lock`. Both include the updated `cryptography` and Pillow versions. The standalone package has its own bundled runtime.
 
 ```powershell
 py -3.11 -m venv .venv
