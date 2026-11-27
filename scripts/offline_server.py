@@ -17,12 +17,16 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=18788)
-    parser.add_argument('--fail-first-start',action='store_true',help='Offline fault fixture: fail first attempt only')
+    parser.add_argument("--fail-first-start", action="store_true", help="Offline fault fixture: fail first attempt only")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error("port must be 1024..65535")
-    audit_path=os.environ.get('STUDIO_OFFLINE_AUDIT_PATH')
-    root = Path(tempfile.mkdtemp(prefix="studio-mock-"))
+    with tempfile.TemporaryDirectory(prefix="studio-mock-") as directory:
+        serve(args, Path(directory))
+
+
+def serve(args, root):
+    audit_path = os.environ.get("STUDIO_OFFLINE_AUDIT_PATH")
     for key in list(os.environ):
         if key.startswith(
             ("GOOGLE_", "GPU_", "STUDIO_", "DATABASE_", "DATA_", "ENCRYPTION_", "SESSION_", "ATELIER_")
@@ -108,7 +112,12 @@ def main():
         f"MOCK ONLY: http://127.0.0.1:{args.port}; demo password: mock-local-only; isolated root: {root}",
         flush=True,
     )
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    finally:
+        store = getattr(app.state, "store", None)
+        if store is not None:
+            store.engine.dispose()
 
 
 if __name__ == "__main__":

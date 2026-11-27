@@ -47,14 +47,25 @@ Use a free local port if the standalone installation is already running on port 
 
 ## Local verification
 
-Run the focused setup and launcher regressions after installing the Python dependencies:
+For a quick Windows check, run the setup and launcher tests and the frontend contract check after installing the Python dependencies.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_local_scripts.py -v
 npm.cmd --prefix web run test:contract
 ```
 
-Run the full offline gate under Linux or WSL. Some artifact tests require the POSIX `fcntl` module. Set up the optional Python test dependencies, frontend dependencies, and Playwright Chromium in that environment:
+Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel in Chromium with simulated replies.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[test]"
+npm.cmd --prefix web ci
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe scripts/verify_offline.py --compute
+```
+
+If Chrome or Edge is already installed, set `OFFLINE_CHROMIUM` to its executable path and skip `playwright install chromium`.
+
+Run the full offline suite under Linux or WSL. Some artifact tests require POSIX `fcntl`.
 
 ```bash
 python -m pip install -e ".[test]"
@@ -63,13 +74,13 @@ python -m playwright install chromium
 python scripts/verify_offline.py
 ```
 
-The browser scripts use Playwright's installed Chromium by default. Set `OFFLINE_CHROMIUM` only to use a specific existing executable. Evidence directories are recreated automatically, paths are anchored to this checkout, and reports use UTF-8. The full gate launches isolated Mock servers with real GPU execution disabled and records results under `docs/offline-evidence/`; it does not use your Google account or allocate Colab compute. Historical upstream results do not establish that the full gate passes on this Windows checkout.
+Both modes use mock servers and a temporary workspace for server data, test files, and npm logs. The script removes that workspace when it finishes and leaves the frontend build in `web/dist/`. Test results and network audits go to the ignored [offline evidence folder](docs/offline-evidence/README.md). The `verification-run.json` summary identifies which mode passed. Use `npm.cmd --prefix web test` to run the frontend tests separately on Windows.
 
 ## Source control
 
 Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weights, logs, and generated outputs out of Git. `.gitignore` and `.dockerignore` cover the local installation artifacts. Only source code, dependency locks, configuration examples, upstream reference material, and sanitized setup documentation are synced.
 
-Sync completed, verified task changes to the private repository after routine cleanup. GitHub Actions is disabled for this repository; verification runs locally. Generated validation reports and test screenshots are ignored so repeated checks do not create sync churn. Historical upstream reports remain accessible at the pinned source commit.
+Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. After the pull request merges, fast-forward your local `main` with `git pull --ff-only`. The private repository has GitHub Actions disabled. Generated validation reports and screenshots are ignored by Git.
 
 Project instructions in [AGENTS.md](AGENTS.md) carry forward automatic cleanup and task-end sync. Cleanup happens as part of each task; there is no background cleanup schedule.
 
