@@ -2,7 +2,7 @@
 
 ## Installation and source checkout
 
-The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. This repository is the source checkout used for development and private GitHub sync. The installed app has its own runtime, credentials, database, and outputs; changing this checkout does not automatically deploy changes to that installation.
+The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. This repository is the source checkout used for development and private GitHub sync. Use `scripts/update_standalone.py` to apply the credits dashboard to the compatible Windows package. The installation steps and check command are in the [README](../README.md#update-the-windows-standalone-app).
 
 The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
 
@@ -63,4 +63,4 @@ The original compatibility fixes were applied to the installation and source sna
 - Drive cache folders were created and a read-only Colab runtime-spec request succeeded.
 - No Colab runtime was allocated and no model weights were downloaded during setup.
 
-The updated source checkout displays the configured model cache and output destinations on **Compute**. **Check balance** reads the selected account's Colab subscription without allocating a runtime or consuming CU. If Google provides only the plan tier, Studio shows the balance as unavailable and links to Colab. The Studio daily and monthly budgets appear separately from that account balance.
+The installed app displays the configured model cache and output destinations on **Compute**. **Check balance** reads the selected account's Colab subscription without allocating a runtime or consuming CU. If Studio requests reauthorization, use the **Colab** row in **Settings → Google accounts** and sign in to the same Google account. If Google provides only the plan tier, Studio shows the plan and links to Colab. The Studio daily and monthly budgets appear separately from that account balance.

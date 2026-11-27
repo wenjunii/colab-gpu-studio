@@ -1,0 +1,218 @@
+"""Apply the Compute credits update to a Windows Studio 0.2.15 installation."""
+
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+import tempfile
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from offline_helpers import ROOT, npm_executable
+
+VERSION = "0.2.15"
+BACKEND_FILES = (
+    "api/app/main.py",
+    "api/app/compute_routes.py",
+    "api/app/gpu/ccu.py",
+    "api/app/gpu/colab.py",
+)
+WEB_INDEX = "web/dist/index.html"
+
+
+def git_read(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def install_path(root, relative):
+    """Check every component before reading or replacing a managed path."""
+    path = root
+    for part in Path(relative).parts:
+        path /= part
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"Update path contains a link: {path}")
+    return path
+
+
+def check_installation(root, revision):
+    expected_header = f"Colab GPU Studio {VERSION} standalone build"
+    build_info = install_path(root, "BUILD_INFO.txt").read_text(encoding="utf-8-sig").splitlines()
+    source = tomllib.loads(git_read("show", f"{revision}:pyproject.toml").decode("utf-8"))
+    if not build_info or build_info[0].strip() != expected_header or source["project"]["version"] != VERSION:
+        raise ValueError(f"This updater requires the Studio {VERSION} source and standalone package.")
+    installed_lock = install_path(root, "requirements.lock").read_bytes()
+    source_lock = git_read("show", f"{revision}:requirements.lock")
+    if installed_lock.replace(b"\r\n", b"\n") != source_lock.replace(b"\r\n", b"\n"):
+        raise ValueError("The installed Python dependency lock differs from the source dependency lock.")
+    for relative in ("Colab-GPU-Studio.exe", "runtime/python/python.exe", WEB_INDEX, *BACKEND_FILES):
+        if not install_path(root, relative).is_file():
+            raise ValueError(f"Missing standalone file: {relative}")
+
+
+def studio_running(root):
+    # PowerShell is used only to look up the packaged launcher and Python processes.
+    query = (
+        "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+        "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "
+        "\"Name='Colab-GPU-Studio.exe' OR Name='python.exe' OR Name='pythonw.exe'\" "
+        "-ErrorAction Stop | Select-Object ProcessId,ExecutablePath)"
+    )
+    result = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query], encoding="utf-8-sig",
+    )
+    return any(
+        process["ProcessId"] != os.getpid() and process.get("ExecutablePath")
+        and Path(process["ExecutablePath"]).is_relative_to(root)
+        for process in json.loads(result)
+    )
+
+
+def build_update(stage, revision):
+    archive = stage / "source.zip"
+    subprocess.run(
+        ["git", "archive", "--format=zip", f"--output={archive}", revision, "web", *BACKEND_FILES],
+        cwd=ROOT, check=True,
+    )
+    with ZipFile(archive) as package:
+        package.extractall(stage)
+    npm = npm_executable()
+    web = stage / "web"
+    command = [npm, "--prefix", str(web), "--cache", str(stage / "npm-cache"), "--no-update-notifier"]
+    env = {
+        **os.environ,
+        "TEMP": str(stage),
+        "TMP": str(stage),
+        "TMPDIR": str(stage),
+        "NODE_COMPILE_CACHE": str(stage / "node-compile-cache"),
+    }
+    subprocess.run([*command, "ci", "--no-audit", "--no-fund"], cwd=stage, env=env, check=True)
+    subprocess.run([*command, "run", "build"], cwd=stage, env=env, check=True)
+
+    # Deploy only the bundles referenced by the generated entry point.
+    html = (stage / WEB_INDEX).read_text(encoding="utf-8")
+    assets = sorted(set(re.findall(r'["\'](/assets/index-[A-Za-z0-9_-]+\.(?:js|css))["\']', html)))
+    javascript = [asset for asset in assets if asset.endswith(".js")]
+    if len(javascript) != 1 or not any(asset.endswith(".css") for asset in assets):
+        raise ValueError("The generated page is missing the Studio JavaScript or stylesheet.")
+    if b"/api/gpu/compute/credits?" not in (stage / ("web/dist" + javascript[0])).read_bytes():
+        raise ValueError("The generated page does not contain the Colab credits check.")
+    for name in BACKEND_FILES:
+        compile((stage / name).read_bytes(), name, "exec")
+    return (*BACKEND_FILES, *("web/dist" + asset for asset in assets), WEB_INDEX)
+
+
+def replace_file(path, contents):
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".studio-update-", delete=False) as output:
+            pending = Path(output.name)
+            output.write(contents)
+        pending.replace(path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
+def apply_update(root, stage, relatives):
+    import msvcrt
+
+    backup_dir = install_path(root, "backups")
+    backup_dir.mkdir(exist_ok=True)
+    lock_path = install_path(root, "backups/standalone-update.lock")
+    with lock_path.open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise RuntimeError("Another update is using this installation.") from exc
+        if studio_running(root):
+            raise ValueError("Studio started during the build. Stop it and run the update again.")
+        replace_update(root, stage, relatives, backup_dir)
+
+
+def replace_update(root, stage, relatives, backup_dir):
+    changes = {}
+    for name in relatives:
+        path = install_path(root, name)
+        previous = path.read_bytes() if path.exists() else None
+        updated = (stage / name).read_bytes()
+        if previous != updated:
+            changes[name] = (previous, updated)
+    if not changes:
+        print("The installed credits update is already current.")
+        return
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    backup_path = backup_dir / f"standalone-code-{stamp}-{uuid4().hex[:8]}.zip"
+    with ZipFile(backup_path, "x", compression=ZIP_DEFLATED) as backup:
+        for name, (previous, _) in changes.items():
+            if previous is not None:
+                backup.writestr(name, previous)
+
+    replaced = []
+    try:
+        for name, (_, updated) in changes.items():
+            path = install_path(root, name)
+            replaced.append(name)
+            replace_file(path, updated)
+            if path.read_bytes() != updated:
+                raise OSError(f"Installed file could not be verified: {name}")
+    except (OSError, ValueError, KeyboardInterrupt) as exc:
+        failed = []
+        for name in reversed(replaced):
+            try:
+                path = install_path(root, name)
+                previous = changes[name][0]
+                current = path.read_bytes() if path.exists() else None
+                if current == previous:
+                    continue
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    replace_file(path, previous)
+            except (OSError, ValueError):
+                failed.append(name)
+        result = f"Failed to restore {', '.join(failed)}." if failed else "Previous files were restored."
+        raise RuntimeError(f"{result} Rollback copy: {backup_path}") from exc
+
+    print(f"Updated {len(changes)} installed files. Rollback copy: {backup_path}")
+    print(f"Start Studio with {root / 'start.bat'}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
+    parser.add_argument("--check", action="store_true", help="Check the install and report whether Studio is running.")
+    args = parser.parse_args()
+    if os.name != "nt":
+        parser.error("This updater runs on Windows.")
+    root = args.install_dir.resolve(strict=True)
+    revision = git_read("rev-parse", "HEAD").decode("ascii").strip()
+    check_installation(root, revision)
+    active = studio_running(root)
+    if args.check:
+        print(f"Compatible Studio {VERSION} at {root}. Status: {'running' if active else 'stopped'}.")
+        return
+    if active:
+        raise ValueError("Stop the Studio launcher and its workers before updating.")
+    print(f"Building the credits update from Git commit {revision[:12]}.", flush=True)
+    with tempfile.TemporaryDirectory(prefix="studio-standalone-update-") as directory:
+        stage = Path(directory)
+        relatives = build_update(stage, revision)
+        apply_update(root, stage, relatives)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"Studio update stopped: {exc}") from exc
