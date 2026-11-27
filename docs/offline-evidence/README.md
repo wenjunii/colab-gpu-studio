@@ -4,4 +4,4 @@ The JSON reports, source lists, and test screenshots in this directory are gener
 
 `ACCEPTANCE.md` and `REVIEW_FINDINGS.md` are historical upstream notes. Their test counts and filenames describe earlier upstream runs, not verification of this Windows installation. The original generated artifacts remain available in the [pinned upstream snapshot](https://github.com/TizenryA/colab-gpu-studio/tree/761f6bb2086ff852e078c37ca8e3e18aee4237d2/docs/offline-evidence).
 
-The full upstream offline gate is `scripts/verify_offline.py`; it requires its Python, frontend, and browser dependencies. Use checks appropriate to the current change. Current Windows setup verification is documented in [LOCAL_WINDOWS_SETUP.md](../LOCAL_WINDOWS_SETUP.md).
+`scripts/verify_offline.py --compute` runs the Compute checks on Windows or Linux. Run the full suite without `--compute` under Linux or WSL. The script writes `compute-browser-report.json` after the simulated balance check and `verification-run.json` after all checks and network audits pass. See the [README](../../README.md) for the required tools.

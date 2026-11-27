@@ -119,14 +119,15 @@ class OfflineToolTests(unittest.TestCase):
             spec.loader.exec_module(verifier)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            names = ("verification-run.json", "network-audit.json", "normal-network-audit.json", "fault-network-audit.json")
+            names = ("verification-run.json", "compute-browser-report.json", "network-audit.json",
+                     "normal-network-audit.json", "fault-network-audit.json")
             for name in names:
                 (output / name).write_text('{"passed": true}', encoding="utf-8")
             with (patch.object(verifier, "OUT", output),
                   patch.object(verifier, "evidence_dir", return_value=output),
                   patch.object(verifier, "npm_executable", side_effect=FileNotFoundError("npm missing"))):
                 with self.assertRaises(FileNotFoundError):
-                    verifier.main()
+                    verifier.main(["--compute"])
             self.assertTrue(all(not (output / name).exists() for name in names))
 
 

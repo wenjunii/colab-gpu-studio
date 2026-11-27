@@ -22,6 +22,7 @@ from sqlalchemy.pool import StaticPool
 
 from .file_locks import lock_exclusive_nonblocking, unlock
 
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
