@@ -138,7 +138,7 @@ def main(argv=None):
             [sys.executable, "-m", "ruff", "check", "--no-cache", "api", "tests",
              "scripts/verify_offline.py", "scripts/offline_compute_browser_check.py", "scripts/offline_server.py",
              "scripts/setup_source.py", "scripts/offline_helpers.py", "scripts/update_standalone.py",
-             "scripts/update_standalone_runtime.py"],
+             "scripts/update_standalone_runtime.py", "scripts/sync_github.py"],
             env, OUT / "ruff.log",
         )
         tests = COMPUTE_TESTS if args.compute else ()
