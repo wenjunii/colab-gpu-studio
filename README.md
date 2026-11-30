@@ -115,6 +115,8 @@ Both modes use mock servers and a temporary workspace for server data, test file
 
 Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weights, logs, and generated outputs out of Git. `.gitignore` and `.dockerignore` cover the local installation artifacts. Only source code, dependency locks, configuration examples, upstream reference material, and sanitized setup documentation are synced.
 
+Use your GitHub noreply address for public commits. When merging with GitHub CLI, pass that address with `--author-email`. GitHub's email privacy setting controls the address used for commits and merges in the browser. [GitHub email preferences](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
+
 Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. After the pull request merges, fast-forward your local `main` with `git pull --ff-only`. GitHub Actions is disabled. Generated validation reports and screenshots are ignored by Git.
 
 After updating `uv.lock`, regenerate `requirements.lock` for the Termux setup.
