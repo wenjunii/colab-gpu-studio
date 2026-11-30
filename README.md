@@ -29,6 +29,8 @@ If the balance check asks you to reconnect, open **Settings (设置) → Google 
 
 ## Update the Windows standalone app
 
+### Credits dashboard
+
 The updater applies the credits dashboard to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check whether the installation supports this update.
 
 ```powershell
@@ -41,7 +43,25 @@ Stop Studio and run the updater. Pass `--install-dir` followed by the installati
 py -3.11 scripts\update_standalone.py
 ```
 
-The script builds the credits dashboard from the verified snapshot for the v0.2.15 package. It builds in a temporary directory, applies the backend and web files, and saves the replaced files in the installation's `backups/` folder. Restart Studio with `start.bat` after the update finishes. Python library upgrades use a separate runtime update.
+The script builds the credits dashboard from the verified snapshot for the v0.2.15 package. It builds in a temporary directory, applies the backend and web files, and saves the replaced files in the installation's `backups/` folder. Restart Studio with `start.bat` after the update finishes.
+
+### Bundled cryptography and Pillow
+
+For the 64-bit Windows v0.2.15 package, the runtime updater installs **cryptography 50.0.2** and **Pillow 13.0.0**. Run it from a Git checkout with history using Python 3.11+ with pip. To report the installed and target versions, run the check.
+
+```powershell
+py -3.11 scripts\update_standalone_runtime.py --check
+```
+
+Close Studio before applying the upgrade. Add `--install-dir` followed by the path if you installed Studio elsewhere.
+
+```powershell
+py -3.11 scripts\update_standalone_runtime.py
+```
+
+The updater verifies the wheel hashes and tests decryption and image handling with the bundled interpreter. It replaces `runtime/site-packages` while preserving your settings, account database, and data. If the installed libraries fail verification, the updater restores the prior package directory. After a successful update, open Studio with your usual shortcut.
+
+The verified `backups/python-site-packages-before-*.zip` contains the previous package directory. To roll back manually, close Studio, move the current `runtime/site-packages` aside, and extract the archive into `runtime/`. The package's original `requirements.lock` identifies its release. Use `--check` for the versions Studio loads.
 
 ## Run from source
 

@@ -2,7 +2,7 @@
 
 ## Installation and source checkout
 
-The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. This repository is the source checkout used for development and private GitHub sync. Use `scripts/update_standalone.py` to apply the credits dashboard to the compatible Windows package. The installation steps and check command are in the [README](../README.md#update-the-windows-standalone-app).
+The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. This repository is the source checkout used for development and private GitHub sync. Use `scripts/update_standalone.py` for the credits dashboard and `scripts/update_standalone_runtime.py` for the bundled cryptography and Pillow upgrade. The commands are in the [README](../README.md#update-the-windows-standalone-app).
 
 The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
 

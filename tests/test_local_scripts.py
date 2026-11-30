@@ -13,6 +13,7 @@ import unittest
 import venv
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from cryptography.fernet import Fernet
 
@@ -129,6 +130,58 @@ class OfflineToolTests(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     verifier.main(["--compute"])
             self.assertTrue(all(not (output / name).exists() for name in names))
+
+
+class RuntimeUpdateTests(unittest.TestCase):
+    def setUp(self):
+        with patch.dict(sys.modules, {"offline_helpers": offline_helpers}):
+            from scripts import update_standalone
+
+        with patch.dict(sys.modules, {"update_standalone": update_standalone}):
+            from scripts import update_standalone_runtime
+
+        self.updater = update_standalone_runtime
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="studio runtime "))).resolve()
+        self.packages = self.root / self.updater.SITE_PACKAGES
+        self.candidate = self.packages.parent / "staging/site-packages"
+        self.packages.mkdir(parents=True)
+        self.candidate.mkdir(parents=True)
+        original = self.packages / "original-package.txt"
+        original.write_text("original", encoding="utf-8")
+        (self.candidate / "replacement-package.txt").write_text("replacement", encoding="utf-8")
+        backup_dir = self.root / "backups"
+        backup_dir.mkdir()
+        self.backup = self.updater.save_runtime_backup(
+            self.root, backup_dir, self.candidate.parent, self.packages, [original],
+        )
+
+    def test_failed_verification_restores_the_original_packages(self):
+        with patch.object(self.updater, "probe_runtime", side_effect=RuntimeError("cannot import library")):
+            with self.assertRaisesRegex(RuntimeError, "Previous Python packages restored"):
+                self.updater.replace_packages(self.root, self.candidate, self.backup, "test token")
+
+        self.assertEqual(sorted(path.name for path in self.packages.iterdir()), ["original-package.txt"])
+        self.assertTrue((self.candidate / "replacement-package.txt").is_file())
+        with ZipFile(self.backup) as archive:
+            self.assertEqual(archive.read("site-packages/original-package.txt"), b"original")
+
+    def test_original_packages_survive_if_rollback_is_blocked(self):
+        rename = Path.rename
+
+        def refuse_rollback(path, target):
+            if path == self.packages and target == self.candidate:
+                raise PermissionError("replacement packages are in use")
+            return rename(path, target)
+
+        with (
+            patch.object(Path, "rename", refuse_rollback),
+            patch.object(self.updater, "probe_runtime", side_effect=RuntimeError("cannot import library")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Could not restore the previous packages"):
+                self.updater.replace_packages(self.root, self.candidate, self.backup, "test token")
+
+        self.assertTrue((self.backup.with_suffix("") / "original-package.txt").is_file())
+        self.assertTrue(self.backup.is_file())
 
 
 @unittest.skipUnless(os.name == "nt", "Windows batch launcher")
