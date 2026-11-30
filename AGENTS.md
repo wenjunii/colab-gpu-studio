@@ -2,7 +2,7 @@
 
 ## Sync and verification
 
-- Keep regular sync to the private `wenjunii/colab-gpu-studio` repository. After completing a task, run checks appropriate to the changes, clean disposable task artifacts, then commit and push the related changes together.
+- Keep regular sync to `wenjunii/colab-gpu-studio-public`. After completing a task, run checks appropriate to the changes, clean disposable task artifacts, then commit and push the related changes together.
 - Review the diff and staged files before committing. Preserve unrelated user changes, and exclude credentials, account data, model weights, generated media, runtime bundles, and local environments.
 - GitHub Actions is disabled for this repository. Prefer local checks; do not enable automatic push, pull request, or scheduled workflows unless the user requests them. Do not force-push or rewrite remote history as routine maintenance.
 

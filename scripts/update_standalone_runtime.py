@@ -28,7 +28,7 @@ from update_standalone import (
 )
 
 # Use the lock from the verified runtime update, even after the source lock changes.
-RUNTIME_REVISION = "d27c67614bc8e9f4de30f8356bf6b363c184cd79"
+RUNTIME_REVISION = "fa185a013869e0c6199a4003614580cc3914bb40"
 SITE_PACKAGES = Path("runtime/site-packages")
 UPGRADES = {
     # Package name: original version, updated version, import name, wheel tag.

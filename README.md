@@ -1,13 +1,13 @@
-# Colab GPU Studio — private workspace
+# Colab GPU Studio
 
-Source for the personal Windows installation of Colab GPU Studio, based on upstream **v0.2.15** with local Windows compatibility fixes. The original project is [TizenryA/colab-gpu-studio](https://github.com/TizenryA/colab-gpu-studio); the original [README](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.md) and [English guide](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.en.md) are available at the imported commit.
+Colab GPU Studio based on upstream **v0.2.15** with Windows compatibility fixes and a Colab credits dashboard. The original project is [TizenryA/colab-gpu-studio](https://github.com/TizenryA/colab-gpu-studio). Its [README](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.md) and [English guide](https://github.com/TizenryA/colab-gpu-studio/blob/761f6bb2086ff852e078c37ca8e3e18aee4237d2/README.en.md) are available at the imported commit.
 
 ## Current setup
 
 - Models and the ComfyUI environment are configured to persist in **Google Drive**. Colab supplies temporary compute when enabled.
 - **Model installation is deferred.** No model weights are included in this repository.
 - **Real GPU use is disabled** until a model, CU rate, and spending budget are selected.
-- Google Drive and Colab OAuth connections were verified in the local installation. Credentials and the account database remain on that machine and are not backed up by Git.
+- Set up Google Drive and Colab OAuth for your own installation. Store credentials and the account database locally.
 - The **Compute (算力)** page shows Studio's daily and monthly budgets and where outputs and models are configured to go. **Check balance (查询余额)** reads the selected Colab account's balance. The read works with real GPU execution disabled. If Google returns only your plan, use the Google Colab link to view your balance.
 
 See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration and validation details.
@@ -115,7 +115,7 @@ Both modes use mock servers and a temporary workspace for server data, test file
 
 Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weights, logs, and generated outputs out of Git. `.gitignore` and `.dockerignore` cover the local installation artifacts. Only source code, dependency locks, configuration examples, upstream reference material, and sanitized setup documentation are synced.
 
-Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. After the pull request merges, fast-forward your local `main` with `git pull --ff-only`. The private repository has GitHub Actions disabled. Generated validation reports and screenshots are ignored by Git.
+Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. After the pull request merges, fast-forward your local `main` with `git pull --ff-only`. GitHub Actions is disabled. Generated validation reports and screenshots are ignored by Git.
 
 After updating `uv.lock`, regenerate `requirements.lock` for the Termux setup.
 

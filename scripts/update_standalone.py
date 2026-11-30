@@ -18,7 +18,7 @@ from offline_helpers import ROOT, npm_executable
 
 VERSION = "0.2.15"
 # The package's release lock identifies the compatible credits snapshot.
-CREDITS_REVISION = "bdc3c644d8a179bd9a8a61fe9ec16174c3456ab2"
+CREDITS_REVISION = "c80eaac75a61896e0003784b0d80e0a1ae180745"
 BACKEND_FILES = (
     "api/app/main.py",
     "api/app/compute_routes.py",
