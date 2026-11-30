@@ -184,6 +184,81 @@ class RuntimeUpdateTests(unittest.TestCase):
         self.assertTrue(self.backup.is_file())
 
 
+class GitHubSyncTests(unittest.TestCase):
+    def setUp(self):
+        with patch.dict(sys.modules, {"offline_helpers": offline_helpers}):
+            from scripts import sync_github
+
+        self.sync = sync_github
+        self.commands = []
+        self.email = "123+tester@users.noreply.github.com"
+        self.author = self.email
+        self.head = "a" * 40
+        self.merge = "b" * 40
+        self.stale_main = False
+        self.pull = {
+            "base": {"ref": "main"},
+            "head": {"sha": self.head},
+            "state": "open",
+            "draft": False,
+            "merged": False,
+            "merge_commit_sha": self.merge,
+        }
+        self.enterContext(patch.object(self.sync, "output", side_effect=self.command))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def command(self, *args):
+        self.commands.append(args)
+        if args[:4] == ("git", "remote", "get-url", "--all"):
+            return f"https://github.com/{self.sync.REPO}.git"
+        if args == ("git", "config", "--get", "user.email"):
+            return self.email
+        if args == ("git", "rev-parse", "HEAD"):
+            return self.head
+        if args[:2] == ("gh", "api"):
+            return json.dumps(self.pull)
+        if args[:3] == ("gh", "pr", "merge"):
+            self.pull.update(state="closed", merged=True)
+        if args[:2] == ("git", "show"):
+            return f"{self.author}\nnoreply@github.com"
+        if self.stale_main and args == ("git", "merge-base", "--is-ancestor", self.sync.MAIN, self.sync.ORIGIN_MAIN):
+            raise subprocess.CalledProcessError(1, args)
+        return ""
+
+    def test_passes_noreply_and_the_tested_head_to_github(self):
+        self.sync.sync(2)
+        self.assertIn((
+            "gh", "pr", "merge", "2", "--repo", f"github.com/{self.sync.REPO}", "--merge",
+            "--author-email", self.email, "--match-head-commit", self.head,
+        ), self.commands)
+        self.assertIn(("git", "merge", "--ff-only", self.sync.ORIGIN_MAIN), self.commands)
+
+    def test_changed_head_stops_before_merge(self):
+        self.head = "c" * 40
+        with self.assertRaisesRegex(ValueError, "differs from the pull request head"):
+            self.sync.sync(2)
+        self.assertFalse(any(args[:3] == ("gh", "pr", "merge") for args in self.commands))
+
+    def test_merged_pull_request_can_resume_local_sync(self):
+        self.pull.update(state="closed", merged=True)
+        self.head = "c" * 40
+        self.sync.sync(2)
+        self.assertFalse(any(args[:3] == ("gh", "pr", "merge") for args in self.commands))
+        self.assertIn(("git", "merge", "--ff-only", self.sync.ORIGIN_MAIN), self.commands)
+
+    def test_unexpected_merge_author_stops_before_switching_branches(self):
+        self.author = "tester@example.com"
+        with self.assertRaisesRegex(ValueError, "expected noreply identity"):
+            self.sync.sync(2)
+        self.assertNotIn(("git", "switch", "main"), self.commands)
+
+    def test_old_local_main_stops_before_merge(self):
+        self.stale_main = True
+        with self.assertRaisesRegex(ValueError, "Local main has commits outside origin/main"):
+            self.sync.sync(2)
+        self.assertFalse(any(args[:3] == ("gh", "pr", "merge") for args in self.commands))
+
+
 @unittest.skipUnless(os.name == "nt", "Windows batch launcher")
 class WindowsStartTests(unittest.TestCase):
     def test_missing_runtime_reports_failure(self):

@@ -3,7 +3,7 @@
 ## Sync and verification
 
 - Keep regular sync to `wenjunii/colab-gpu-studio`. After completing a task, run checks appropriate to the changes, clean disposable task artifacts, then commit and push the related changes together.
-- Use the maintainer's GitHub noreply address for commits. When merging with GitHub CLI, pass the noreply address explicitly with `--author-email`. Check the history before pushing from an older checkout.
+- Use the maintainer's GitHub noreply address for commits. Run `scripts/sync_github.py` from the tested topic branch to merge the pull request and fast-forward local `main`. For manual GitHub CLI merges, pass the noreply address explicitly with `--author-email`. Check the history before pushing from an older checkout.
 - Review the diff and staged files before committing. Preserve unrelated user changes, and exclude credentials, account data, model weights, generated media, runtime bundles, and local environments.
 - GitHub Actions is disabled for this repository. Prefer local checks; do not enable automatic push, pull request, or scheduled workflows unless the user requests them. Do not force-push or rewrite remote history as routine maintenance.
 
