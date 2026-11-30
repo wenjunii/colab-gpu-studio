@@ -5,11 +5,16 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM python:3.12-slim
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/api
+FROM python:3.12-slim AS python-deps
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/uv
 WORKDIR /app
-COPY requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project --no-python-downloads --no-cache
+
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/api PATH="/app/.venv/bin:$PATH"
+WORKDIR /app
+COPY --from=python-deps /app/.venv /app/.venv
 COPY api/ ./api/
 COPY scripts/ ./scripts/
 COPY migrations/ ./migrations/

@@ -45,13 +45,10 @@ The script builds the credits dashboard from the verified snapshot for the v0.2.
 
 ## Run from source
 
-Requires 64-bit Python 3.11+ on Windows, Node.js/npm, and Git. Source installs use the dependencies in `pyproject.toml` and Docker uses the export in `requirements.lock`. Both include the updated `cryptography` and Pillow versions. The standalone package has its own bundled runtime.
+Requires 64-bit Python 3.11+ on Windows, Node.js/npm, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). The setup script installs from `uv.lock` and `web/package-lock.json` and builds the frontend. It discards download caches and keeps `.venv`, `web/node_modules`, and `web/dist` for source development. Docker builds also use `uv.lock`. The standalone package has its own bundled runtime.
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-npm.cmd --prefix web ci
-npm.cmd --prefix web run build
+py -3.11 scripts\setup_source.py
 .\.venv\Scripts\python.exe scripts/init_env.py
 ```
 
@@ -62,6 +59,8 @@ The generated `.env` uses `http://127.0.0.1:8788`, `GPU_STORAGE=drive`, `GPU_MOD
 ```
 
 Use a free local port if the standalone installation is already running on port 8788. For example, initialize a new checkout with `scripts/init_env.py --site-url http://127.0.0.1:8789`, then run `.\start.bat --port 8789`. If `.env` already exists, edit its `SITE_URL` to match that port. A separate installation also needs its own matching OAuth callback configuration; this repository does not contain the active installation's credentials or database.
+
+Run `setup_source.py` again after pulling dependency changes. Keep the existing `.env` when updating a checkout.
 
 ## Local verification
 
@@ -75,8 +74,7 @@ npm.cmd --prefix web run test:contract
 Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel in Chromium with simulated replies.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[test]"
-npm.cmd --prefix web ci
+py -3.11 scripts\setup_source.py --test
 .\.venv\Scripts\python.exe -m playwright install chromium
 .\.venv\Scripts\python.exe scripts/verify_offline.py --compute
 ```
@@ -86,10 +84,9 @@ If Chrome or Edge is already installed, set `OFFLINE_CHROMIUM` to its executable
 Run the full offline suite under Linux or WSL. Some artifact tests require POSIX `fcntl`.
 
 ```bash
-python -m pip install -e ".[test]"
-npm --prefix web ci
-python -m playwright install chromium
-python scripts/verify_offline.py
+python3 scripts/setup_source.py --test
+.venv/bin/python -m playwright install chromium
+.venv/bin/python scripts/verify_offline.py
 ```
 
 Both modes use mock servers and a temporary workspace for server data, test files, and npm logs. The script removes that workspace when it finishes and leaves the frontend build in `web/dist/`. Test results and network audits go to the ignored [offline evidence folder](docs/offline-evidence/README.md). The `verification-run.json` summary identifies which mode passed. Use `npm.cmd --prefix web test` to run the frontend tests separately on Windows.
@@ -99,6 +96,12 @@ Both modes use mock servers and a temporary workspace for server data, test file
 Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weights, logs, and generated outputs out of Git. `.gitignore` and `.dockerignore` cover the local installation artifacts. Only source code, dependency locks, configuration examples, upstream reference material, and sanitized setup documentation are synced.
 
 Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. After the pull request merges, fast-forward your local `main` with `git pull --ff-only`. The private repository has GitHub Actions disabled. Generated validation reports and screenshots are ignored by Git.
+
+After updating `uv.lock`, regenerate `requirements.lock` for the Termux setup.
+
+```powershell
+uv export --locked --format requirements-txt --no-dev --no-hashes --no-emit-project --output-file requirements.lock
+```
 
 Project instructions in [AGENTS.md](AGENTS.md) carry forward automatic cleanup and task-end sync. Cleanup happens as part of each task; there is no background cleanup schedule.
 

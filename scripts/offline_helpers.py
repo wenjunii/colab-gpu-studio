@@ -30,5 +30,5 @@ def browser_launch_options():
 def npm_executable():
     executable = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not executable:
-        raise FileNotFoundError("Node.js/npm is required for frontend verification; npm was not found on PATH")
+        raise FileNotFoundError("npm was not found on PATH. Install Node.js with npm.")
     return executable
