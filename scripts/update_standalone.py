@@ -8,6 +8,7 @@ import stat
 import subprocess
 import tempfile
 import tomllib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from offline_helpers import ROOT, npm_executable
 
 VERSION = "0.2.15"
-# The packaged runtime and this verified credits build share the original dependency lock.
+# The package's release lock identifies the compatible credits snapshot.
 CREDITS_REVISION = "bdc3c644d8a179bd9a8a61fe9ec16174c3456ab2"
 BACKEND_FILES = (
     "api/app/main.py",
@@ -124,7 +125,8 @@ def replace_file(path, contents):
             pending.unlink(missing_ok=True)
 
 
-def apply_update(root, stage, relatives):
+@contextmanager
+def update_lock(root):
     import msvcrt
 
     backup_dir = install_path(root, "backups")
@@ -136,6 +138,11 @@ def apply_update(root, stage, relatives):
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as exc:
             raise RuntimeError("Another update is using this installation.") from exc
+        yield backup_dir
+
+
+def apply_update(root, stage, relatives):
+    with update_lock(root) as backup_dir:
         if studio_running(root):
             raise ValueError("Studio started during the build. Stop it and run the update again.")
         replace_update(root, stage, relatives, backup_dir)
