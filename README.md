@@ -82,15 +82,27 @@ Use a free local port if the standalone installation is already running on port 
 
 Run `setup_source.py` again after pulling dependency changes. Keep the existing `.env` when updating a checkout.
 
-### Back up local data
+## Back up local data
 
-From the source checkout, use its configured SQLite database and data directory to create a backup.
+From a prepared Windows source checkout, run the launcher with the checkout's Python environment.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\backup.py --output backups
+.\backup.bat
 ```
 
-The command reports the archive path and SHA-256 checksum after checking the database snapshot. Choose an output directory outside the local media folders. Keep the archive and its matching `.env` in private storage. The encryption key in `.env` is needed to recover encrypted credentials.
+For a standalone installation, place `backup.bat` in the installation folder and `scripts/backup.py` in its `scripts` folder. The launcher uses Studio's bundled Python and can be called from any directory.
+
+```powershell
+& "$env:USERPROFILE\Apps\Colab-GPU-Studio\backup.bat"
+```
+
+The launcher uses the SQLite and data settings from its own folder and saves archives in that folder's `backups` directory by default. Use `--output` to choose a directory outside the local media folders. Relative output paths resolve from the launcher folder.
+
+```powershell
+.\backup.bat --output "backup archives"
+```
+
+The command checks the database snapshot and reports the archive path and SHA-256 checksum. Keep the archive and its matching `.env` in private storage. The encryption key in `.env` is needed to recover encrypted credentials.
 
 ## Local verification
 

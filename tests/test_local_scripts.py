@@ -316,6 +316,54 @@ class GitHubSyncTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "nt", "Windows batch launcher")
+class WindowsBackupLauncherTests(unittest.TestCase):
+    def test_backup_launches_with_the_selected_runtime_and_forwards_arguments(self):
+        for standalone in (False, True):
+            with (
+                self.subTest(standalone=standalone),
+                tempfile.TemporaryDirectory(prefix="studio backup ") as directory,
+            ):
+                root = Path(directory)
+                shutil.copyfile(ROOT / "backup.bat", root / "backup.bat")
+                runtime = root / ("runtime" if standalone else ".venv")
+                venv.EnvBuilder(with_pip=False).create(runtime)
+                executable = runtime / "Scripts/python.exe"
+                imports = [root / "api"]
+                if standalone:
+                    bundled = runtime / "python/python.exe"
+                    bundled.parent.mkdir()
+                    shutil.copyfile(executable, bundled)
+                    executable = bundled
+                    imports.append(runtime / "site-packages")
+                    unused = root / ".venv/Scripts/python.exe"
+                    unused.parent.mkdir(parents=True)
+                    unused.touch()
+
+                scripts = root / "scripts"
+                scripts.mkdir()
+                (scripts / "backup.py").write_text(
+                    "import json, os, sys\n"
+                    "print(json.dumps({'args': sys.argv[1:], 'cwd': os.getcwd(), "
+                    "'python': sys.executable, 'pythonpath': os.environ['PYTHONPATH']}))\n"
+                    "raise SystemExit(7)\n",
+                    encoding="utf-8",
+                )
+                elsewhere = root / "other directory"
+                elsewhere.mkdir()
+                args = ["--output", "backup archives"]
+                result = subprocess.run(
+                    ["cmd", "/d", "/c", "call", str(root / "backup.bat"), *args],
+                    cwd=elsewhere, capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+                launched = json.loads(result.stdout)
+                self.assertEqual(launched["args"], args)
+                self.assertEqual(Path(launched["cwd"]), root)
+                self.assertEqual(Path(launched["python"]), executable)
+                self.assertEqual([Path(path) for path in launched["pythonpath"].split(os.pathsep)], imports)
+
+
+@unittest.skipUnless(os.name == "nt", "Windows batch launcher")
 class WindowsStartTests(unittest.TestCase):
     def test_missing_runtime_reports_failure(self):
         with tempfile.TemporaryDirectory(prefix="studio missing ") as directory:
