@@ -1,13 +1,16 @@
 """Focused setup and Windows launcher regressions; no app or GPU is started."""
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import venv
@@ -17,7 +20,7 @@ from zipfile import ZipFile
 
 from cryptography.fernet import Fernet
 
-from scripts import offline_helpers
+from scripts import backup, offline_helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,6 +89,59 @@ class SetupTests(unittest.TestCase):
             before = (Path(directory) / ".env").read_bytes()
             launcher._ensure_env(Path(directory), "127.0.0.1", 12345, None)
             self.assertEqual((Path(directory) / ".env").read_bytes(), before)
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="studio backup ")))
+        self.data = self.root / "数据 #1"
+        self.data.mkdir()
+        self.database = self.data / "studio.db"
+        self.output = self.root / "snapshots"
+
+    def test_snapshot_contains_committed_wal_data_and_local_media(self):
+        with contextlib.closing(sqlite3.connect(self.database)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            writer.execute("CREATE TABLE example (value TEXT)")
+            writer.execute("INSERT INTO example VALUES ('sample')")
+            writer.commit()
+            assets = self.data / "assets"
+            assets.mkdir()
+            (assets / "example.txt").write_text("local media", encoding="utf-8")
+            (self.data / ".env").write_text("synthetic configuration", encoding="utf-8")
+            archive, digest = backup.create_backup(self.database, self.data, self.output)
+
+        self.assertEqual(list(self.output.iterdir()), [archive])
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+        restored = self.root / "restored.db"
+        with tarfile.open(archive, "r:gz") as contents:
+            self.assertEqual(contents.getnames(), ["studio.db", "assets", "assets/example.txt"])
+            with contents.extractfile("studio.db") as snapshot:
+                restored.write_bytes(snapshot.read())
+        with contextlib.closing(sqlite3.connect(restored)) as connection:
+            self.assertEqual(connection.execute("SELECT value FROM example").fetchall(), [("sample",)])
+
+    def test_missing_database_is_not_created(self):
+        with self.assertRaises(FileNotFoundError):
+            backup.create_backup(self.database, self.data, self.output)
+        self.assertFalse(self.database.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_archive_write_failure_cleans_the_staged_files(self):
+        with contextlib.closing(sqlite3.connect(self.database)):
+            pass
+        with patch.object(tarfile.TarFile, "add", side_effect=OSError("write failed")):
+            with self.assertRaisesRegex(OSError, "write failed"):
+                backup.create_backup(self.database, self.data, self.output)
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_backup_output_cannot_be_inside_archived_media(self):
+        with contextlib.closing(sqlite3.connect(self.database)):
+            pass
+        output = self.data / "assets" / "backups"
+        with self.assertRaisesRegex(ValueError, "outside the media folders"):
+            backup.create_backup(self.database, self.data, output)
+        self.assertFalse(output.exists())
 
 
 class OfflineToolTests(unittest.TestCase):

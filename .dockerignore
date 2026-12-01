@@ -10,6 +10,8 @@ artifacts
 .repo-sync
 runtime
 backups
+**/gpu-studio-*.tgz
+**/.gpu-studio-backup-*
 logs
 *.log
 google-oauth-client*.json
