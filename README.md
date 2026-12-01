@@ -82,6 +82,16 @@ Use a free local port if the standalone installation is already running on port 
 
 Run `setup_source.py` again after pulling dependency changes. Keep the existing `.env` when updating a checkout.
 
+### Back up local data
+
+From the source checkout, use its configured SQLite database and data directory to create a backup.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\backup.py --output backups
+```
+
+The command reports the archive path and SHA-256 checksum after checking the database snapshot. Choose an output directory outside the local media folders. Keep the archive and its matching `.env` in private storage. The encryption key in `.env` is needed to recover encrypted credentials.
+
 ## Local verification
 
 For a quick Windows check, run the setup and launcher tests and the frontend contract check after installing the Python dependencies.
