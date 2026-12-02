@@ -407,6 +407,86 @@ class WindowsBackupLauncherTests(unittest.TestCase):
                 self.assertEqual([Path(path) for path in launched["pythonpath"].split(os.pathsep)], imports)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows standalone backup updater")
+class WindowsBackupUpdateTests(unittest.TestCase):
+    def setUp(self):
+        with patch.dict(sys.modules, {"offline_helpers": offline_helpers}):
+            from scripts import update_standalone
+
+        self.updater = update_standalone
+        self.workspace = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="studio backup update ")))
+        self.root = self.workspace / "standalone"
+        self.root.mkdir()
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_updater_installs_verification_and_keeps_settings_and_data(self):
+        runtime = self.root / "runtime"
+        venv.EnvBuilder(with_pip=False).create(runtime)
+        bundled = runtime / "python/python.exe"
+        bundled.parent.mkdir()
+        shutil.copyfile(runtime / "Scripts/python.exe", bundled)
+
+        launcher = self.root / "backup.bat"
+        previous = b"@echo previous launcher\r\n"
+        launcher.write_bytes(previous)
+        config = self.root / ".env"
+        config.write_bytes(b"STUDIO_PASSWORD=test-settings\r\n")
+        data = self.root / "data"
+        data.mkdir()
+        database = data / "studio.db"
+        with contextlib.closing(sqlite3.connect(database)) as connection:
+            connection.execute("CREATE TABLE example (value TEXT)")
+        archive, digest = backup.create_backup(database, data, self.workspace / "sample backups")
+        protected = {path: path.read_bytes() for path in (config, database, archive)}
+
+        self.updater.update_backup_tools(self.root, check=True)
+        self.assertIn("scripts/backup.py, backup.bat", self.output.getvalue())
+        self.assertEqual(launcher.read_bytes(), previous)
+        self.assertFalse((self.root / "scripts").exists())
+        self.assertFalse((self.root / "backups").exists())
+
+        self.updater.update_backup_tools(self.root, check=False)
+        for name in self.updater.BACKUP_FILES:
+            self.assertEqual((self.root / name).read_bytes(), (ROOT / name).read_bytes())
+        archive_paths = list((self.root / "backups").glob("standalone-code-*.zip"))
+        self.assertEqual(len(archive_paths), 1)
+        with ZipFile(archive_paths[0]) as rollback:
+            self.assertEqual(rollback.namelist(), ["backup.bat"])
+            self.assertEqual(rollback.read("backup.bat"), previous)
+
+        result = subprocess.run(
+            ["cmd", "/d", "/c", "call", str(launcher), "--verify", str(archive), "--sha256", digest],
+            cwd=self.workspace, capture_output=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["database"], "ok")
+
+        self.updater.update_backup_tools(self.root, check=False)
+        self.assertIn("The installed backup tools are already current.", self.output.getvalue())
+        self.assertEqual(list((self.root / "backups").glob("standalone-code-*.zip")), archive_paths)
+        self.assertEqual({path: path.read_bytes() for path in protected}, protected)
+
+    def test_partial_update_restores_old_script_and_removes_new_launcher(self):
+        script = self.root / "scripts/backup.py"
+        script.parent.mkdir()
+        script.write_bytes(b"previous script")
+        backups = self.root / "backups"
+        backups.mkdir()
+        replace_file = self.updater.replace_file
+
+        def interrupt_launcher(path, contents):
+            replace_file(path, contents)
+            if path.name == "backup.bat":
+                raise OSError("interrupted after writing the launcher")
+
+        with patch.object(self.updater, "replace_file", side_effect=interrupt_launcher):
+            with self.assertRaisesRegex(RuntimeError, "Previous files were restored."):
+                self.updater.replace_update(self.root, ROOT, self.updater.BACKUP_FILES, backups)
+
+        self.assertEqual(script.read_bytes(), b"previous script")
+        self.assertFalse((self.root / "backup.bat").exists())
+
+
 @unittest.skipUnless(os.name == "nt", "Windows batch launcher")
 class WindowsStartTests(unittest.TestCase):
     def test_missing_runtime_reports_failure(self):

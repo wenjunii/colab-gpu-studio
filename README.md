@@ -63,6 +63,22 @@ The updater verifies the wheel hashes and tests decryption and image handling wi
 
 The verified `backups/python-site-packages-before-*.zip` contains the previous package directory. To roll back manually, close Studio, move the current `runtime/site-packages` aside, and extract the archive into `runtime/`. The package's original `requirements.lock` identifies its release. Use `--check` for the versions Studio loads.
 
+### Backup tools
+
+Use Python 3.11+ and Git from this checkout to install or update the backup launcher and verifier in the v0.2.15 Windows package. Check which files need updating first.
+
+```powershell
+py -3.11 scripts\update_standalone.py --backup-tools --check
+```
+
+Apply the update with the command below. Pass `--install-dir` followed by the path if you installed Studio elsewhere.
+
+```powershell
+py -3.11 scripts\update_standalone.py --backup-tools
+```
+
+The updater checks that the verifier runs with the bundled Python, then installs `backup.bat` and `scripts/backup.py`. It preserves your settings and data and saves replaced files in `backups/standalone-code-*.zip` inside the installation.
+
 ## Run from source
 
 Requires 64-bit Python 3.11+ on Windows, Node.js/npm, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). The setup script installs from `uv.lock` and `web/package-lock.json` and builds the frontend. It discards download caches and keeps `.venv`, `web/node_modules`, and `web/dist` for source development. Docker builds also use `uv.lock`. The standalone package has its own bundled runtime.
@@ -90,7 +106,7 @@ From a prepared Windows source checkout, run the launcher with the checkout's Py
 .\backup.bat
 ```
 
-For a standalone installation, place `backup.bat` in the installation folder and `scripts/backup.py` in its `scripts` folder. The launcher uses Studio's bundled Python and can be called from any directory.
+For a standalone installation, use the [backup tools updater](#backup-tools) to install the launcher. It uses Studio's bundled Python and can be called from any directory.
 
 ```powershell
 & "$env:USERPROFILE\Apps\Colab-GPU-Studio\backup.bat"
@@ -106,10 +122,16 @@ The command checks the database snapshot and reports the archive path and SHA-25
 
 ### Verify a saved backup
 
-Use the current backup script to check an archive before relying on it.
+Replace `example.tgz` with your archive filename. From a prepared source checkout, run the following command.
 
 ```powershell
 .\backup.bat --verify "backups\example.tgz"
+```
+
+For the standalone app, use the installed launcher.
+
+```powershell
+& "$env:USERPROFILE\Apps\Colab-GPU-Studio\backup.bat" --verify "backups\example.tgz"
 ```
 
 Verification checks the compressed archive and tests its SQLite snapshot in a temporary folder. It reports the SHA-256 checksum and the number of archived media files. To compare with a checksum you saved when creating the backup, add `--sha256` followed by that checksum.
