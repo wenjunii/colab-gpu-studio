@@ -104,6 +104,16 @@ The launcher uses the SQLite and data settings from its own folder and saves arc
 
 The command checks the database snapshot and reports the archive path and SHA-256 checksum. Keep the archive and its matching `.env` in private storage. The encryption key in `.env` is needed to recover encrypted credentials.
 
+### Verify a saved backup
+
+Use the current backup script to check an archive before relying on it.
+
+```powershell
+.\backup.bat --verify "backups\example.tgz"
+```
+
+Verification checks the compressed archive and tests its SQLite snapshot in a temporary folder. It reports the SHA-256 checksum and the number of archived media files. To compare with a checksum you saved when creating the backup, add `--sha256` followed by that checksum.
+
 ## Local verification
 
 For a quick Windows check, run the setup and launcher tests and the frontend contract check after installing the Python dependencies.

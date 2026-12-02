@@ -1,6 +1,7 @@
 """Focused setup and Windows launcher regressions; no app or GPU is started."""
 
 import contextlib
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -113,6 +114,7 @@ class BackupTests(unittest.TestCase):
 
         self.assertEqual(list(self.output.iterdir()), [archive])
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+        self.assertEqual(backup.verify_backup(archive, digest.upper()), (archive, digest, 1))
         restored = self.root / "restored.db"
         with tarfile.open(archive, "r:gz") as contents:
             self.assertEqual(contents.getnames(), ["studio.db", "assets", "assets/example.txt"])
@@ -120,6 +122,48 @@ class BackupTests(unittest.TestCase):
                 restored.write_bytes(snapshot.read())
         with contextlib.closing(sqlite3.connect(restored)) as connection:
             self.assertEqual(connection.execute("SELECT value FROM example").fetchall(), [("sample",)])
+
+    def test_verification_rejects_a_mismatched_checksum(self):
+        with contextlib.closing(sqlite3.connect(self.database)):
+            pass
+        archive, _ = backup.create_backup(self.database, self.data, self.output)
+        with self.assertRaisesRegex(ValueError, "does not match the expected SHA-256"):
+            backup.verify_backup(archive, "0" * 64)
+
+    def test_verification_checks_the_gzip_trailer(self):
+        with contextlib.closing(sqlite3.connect(self.database)):
+            pass
+        archive, _ = backup.create_backup(self.database, self.data, self.output)
+        payload = bytearray(archive.read_bytes())
+        truncated = self.root / "truncated.tgz"
+        truncated.write_bytes(payload[:-8])
+        with self.assertRaises(EOFError):
+            backup.verify_backup(truncated)
+        payload[-8] ^= 1
+        damaged = self.root / "damaged.tgz"
+        damaged.write_bytes(payload)
+        with self.assertRaises(gzip.BadGzipFile):
+            backup.verify_backup(damaged)
+
+    def test_verification_rejects_a_tar_without_end_markers(self):
+        with contextlib.closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("CREATE TABLE example (value TEXT)")
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w") as contents:
+            contents.add(self.database, arcname="studio.db")
+            end_of_members = contents.offset
+        truncated = self.root / "incomplete.tgz"
+        truncated.write_bytes(gzip.compress(payload.getvalue()[:end_of_members]))
+        with self.assertRaisesRegex(ValueError, "missing its tar end markers"):
+            backup.verify_backup(truncated)
+
+    def test_verification_rejects_a_non_sqlite_snapshot(self):
+        self.database.write_bytes(b"not a SQLite database")
+        archive = self.root / "invalid-snapshot.tgz"
+        with tarfile.open(archive, "w:gz") as contents:
+            contents.add(self.database, arcname="studio.db")
+        with self.assertRaises(sqlite3.DatabaseError):
+            backup.verify_backup(archive)
 
     def test_missing_database_is_not_created(self):
         with self.assertRaises(FileNotFoundError):
