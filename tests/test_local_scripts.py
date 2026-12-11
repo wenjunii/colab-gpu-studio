@@ -115,13 +115,52 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(list(self.output.iterdir()), [archive])
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
         self.assertEqual(backup.verify_backup(archive, digest.upper()), (archive, digest, 1))
-        restored = self.root / "restored.db"
+        recovered = self.root / "recovered backup"
+        self.assertEqual(backup.verify_backup(archive, digest, restore_to=recovered), (archive, digest, 1))
+        self.assertEqual((recovered / "assets/example.txt").read_text(encoding="utf-8"), "local media")
+        self.assertFalse((recovered / ".env").exists())
         with tarfile.open(archive, "r:gz") as contents:
             self.assertEqual(contents.getnames(), ["studio.db", "assets", "assets/example.txt"])
-            with contents.extractfile("studio.db") as snapshot:
-                restored.write_bytes(snapshot.read())
-        with contextlib.closing(sqlite3.connect(restored)) as connection:
+        with contextlib.closing(sqlite3.connect(recovered / "studio.db")) as connection:
             self.assertEqual(connection.execute("SELECT value FROM example").fetchall(), [("sample",)])
+
+    def test_recovery_keeps_an_existing_destination(self):
+        with contextlib.closing(sqlite3.connect(self.database)):
+            pass
+        archive, digest = backup.create_backup(self.database, self.data, self.output)
+        recovered = self.root / "recovered"
+        recovered.mkdir()
+        sentinel = recovered / "keep.txt"
+        sentinel.write_bytes(b"original")
+        with self.assertRaisesRegex(FileExistsError, "Choose a new recovery folder"):
+            backup.verify_backup(archive, digest, restore_to=recovered)
+        self.assertEqual(list(recovered.iterdir()), [sentinel])
+        self.assertEqual(sentinel.read_bytes(), b"original")
+
+    def test_recovery_rejects_unexpected_paths_and_links(self):
+        with contextlib.closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("CREATE TABLE example (value TEXT)")
+        cases = [
+            ("assets/../outside.txt", tarfile.REGTYPE),
+            ("assets/link", tarfile.SYMTYPE),
+            ("metadata/link", tarfile.LNKTYPE),
+        ]
+        if os.name == "nt":
+            cases.extend((("gpu/NUL.txt", tarfile.REGTYPE), ("gpu/file:stream", tarfile.REGTYPE)))
+        archive = self.root / "extra-entry.tgz"
+        recovered = self.root / "recovered"
+        for name, entry_type in cases:
+            with self.subTest(name=name, entry_type=entry_type):
+                with tarfile.open(archive, "w:gz") as contents:
+                    contents.add(self.database, arcname="studio.db")
+                    entry = tarfile.TarInfo(name)
+                    entry.type = entry_type
+                    entry.linkname = "studio.db"
+                    contents.addfile(entry)
+                with self.assertRaises(ValueError):
+                    backup.verify_backup(archive, restore_to=recovered)
+                self.assertFalse(recovered.exists())
+                self.assertEqual(list(self.root.glob(".gpu-studio-backup-*")), [])
 
     def test_verification_rejects_a_mismatched_checksum(self):
         with contextlib.closing(sqlite3.connect(self.database)):
@@ -142,8 +181,11 @@ class BackupTests(unittest.TestCase):
         payload[-8] ^= 1
         damaged = self.root / "damaged.tgz"
         damaged.write_bytes(payload)
+        recovered = self.root / "recovered"
         with self.assertRaises(gzip.BadGzipFile):
-            backup.verify_backup(damaged)
+            backup.verify_backup(damaged, restore_to=recovered)
+        self.assertFalse(recovered.exists())
+        self.assertEqual(list(self.root.glob(".gpu-studio-backup-*")), [])
 
     def test_verification_rejects_a_tar_without_end_markers(self):
         with contextlib.closing(sqlite3.connect(self.database)) as connection:
@@ -454,12 +496,17 @@ class WindowsBackupUpdateTests(unittest.TestCase):
             self.assertEqual(rollback.namelist(), ["backup.bat"])
             self.assertEqual(rollback.read("backup.bat"), previous)
 
+        recovered = self.workspace / "recovered backup"
         result = subprocess.run(
-            ["cmd", "/d", "/c", "call", str(launcher), "--verify", str(archive), "--sha256", digest],
+            ["cmd", "/d", "/c", "call", str(launcher), "--verify", str(archive), "--sha256", digest,
+             "--restore-to", str(recovered)],
             cwd=self.workspace, capture_output=True, encoding="utf-8", check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["database"], "ok")
+        report = json.loads(result.stdout)
+        self.assertEqual(report["database"], "ok")
+        self.assertEqual(Path(report["restored_to"]), recovered)
+        self.assertTrue((recovered / "studio.db").is_file())
 
         self.updater.update_backup_tools(self.root, check=False)
         self.assertIn("The installed backup tools are already current.", self.output.getvalue())

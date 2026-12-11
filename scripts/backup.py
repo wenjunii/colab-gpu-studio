@@ -1,4 +1,4 @@
-"""Create or verify a backup of the SQLite database and local media."""
+"""Create, verify, or recover a backup of the SQLite database and local media."""
 
 import argparse
 import gzip
@@ -13,7 +13,7 @@ import tempfile
 import zlib
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
 MEDIA_DIRS = ("assets", "gpu", "gpu-results", "metadata")
@@ -59,9 +59,52 @@ def create_backup(database: Path, data_dir: Path, output: Path) -> tuple[Path, s
     return destination, digest
 
 
-def verify_backup(archive: Path, expected_sha256: str | None = None) -> tuple[Path, str, int]:
+def restore_media(contents: tarfile.TarFile, member: tarfile.TarInfo, stage: Path) -> int:
+    parts = member.name.split("/")
+    if parts[0] not in MEDIA_DIRS or any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"Unexpected media path in backup: {member.name!r}")
+    if os.name == "nt" and any(
+        part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+        or re.search(r'[<>:"\\|?*\x00-\x1f]', part)
+        for part in parts
+    ):
+        raise ValueError(f"Backup path is invalid on Windows: {member.name!r}")
+
+    destination = stage.joinpath(*parts)
+    if member.isdir():
+        destination.mkdir(parents=True, exist_ok=True)
+        return 0
+    if not member.isfile() or len(parts) == 1:
+        raise ValueError(f"Unsupported media entry in backup: {member.name!r}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with contents.extractfile(member) as source, destination.open("xb") as target:
+        shutil.copyfileobj(source, target)
+    return 1
+
+
+def publish_restore(stage: Path, destination: Path) -> None:
+    if os.name == "nt":
+        stage.rename(destination)
+        return
+
+    # A POSIX rename can replace an empty directory, so reserve the destination first.
+    destination.mkdir(mode=0o700)
+    try:
+        stage.replace(destination)
+    except BaseException:
+        destination.rmdir()
+        raise
+
+
+def verify_backup(
+    archive: Path, expected_sha256: str | None = None, *, restore_to: Path | None = None,
+) -> tuple[Path, str, int]:
     if expected_sha256 is not None and not re.fullmatch("[0-9a-fA-F]{64}", expected_sha256):
         raise ValueError("The expected SHA-256 must contain 64 hexadecimal digits.")
+    if restore_to is not None:
+        restore_to = restore_to.parent.resolve(strict=True) / restore_to.name
+        if os.path.lexists(restore_to):
+            raise FileExistsError(f"Choose a new recovery folder: {restore_to}")
 
     archive = archive.resolve(strict=True)
     media_files = 0
@@ -71,8 +114,11 @@ def verify_backup(archive: Path, expected_sha256: str | None = None) -> tuple[Pa
             raise ValueError("The archive does not match the expected SHA-256.")
         raw.seek(0)
 
-        with tempfile.TemporaryDirectory(prefix="studio-backup-verify-") as directory:
-            snapshot = Path(directory) / "studio.db"
+        parent = restore_to.parent if restore_to is not None else None
+        prefix = ".gpu-studio-backup-" if restore_to is not None else "studio-backup-verify-"
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=parent) as directory:
+            stage = Path(directory)
+            snapshot = stage / "studio.db"
             with gzip.GzipFile(fileobj=raw, mode="rb") as compressed:
                 with tarfile.open(fileobj=compressed, mode="r:") as contents:
                     for member in contents:
@@ -81,6 +127,8 @@ def verify_backup(archive: Path, expected_sha256: str | None = None) -> tuple[Pa
                                 raise ValueError("The archive must contain one nonempty studio.db file.")
                             with contents.extractfile(member) as source, snapshot.open("xb") as target:
                                 shutil.copyfileobj(source, target)
+                        elif restore_to is not None:
+                            media_files += restore_media(contents, member, stage)
                         elif member.isfile():
                             media_files += 1
                 # The tar iterator stops at the first zero block. Check the second before draining gzip.
@@ -93,6 +141,8 @@ def verify_backup(archive: Path, expected_sha256: str | None = None) -> tuple[Pa
                 raise ValueError("The archive does not contain studio.db.")
             with closing(sqlite3.connect(f"{snapshot.as_uri()}?mode=ro&immutable=1", uri=True)) as connection:
                 check_snapshot(connection)
+            if restore_to is not None:
+                publish_restore(stage, restore_to)
     return archive, digest, media_files
 
 
@@ -102,18 +152,21 @@ def main():
     mode.add_argument("--output", type=Path, default=Path("backups"), help="Directory for new backups.")
     mode.add_argument("--verify", type=Path, metavar="ARCHIVE", help="Check a saved backup archive.")
     parser.add_argument("--sha256", metavar="HASH", help="Expected checksum for --verify.")
+    parser.add_argument("--restore-to", type=Path, metavar="DIRECTORY", help="Recover a verified backup to a new folder.")
     args = parser.parse_args()
     if args.sha256 is not None and args.verify is None:
         parser.error("Use --sha256 with --verify.")
+    if args.restore_to is not None and args.verify is None:
+        parser.error("Use --restore-to with --verify.")
     if args.verify is not None:
         try:
-            archive, digest, media_files = verify_backup(args.verify, args.sha256)
+            archive, digest, media_files = verify_backup(args.verify, args.sha256, restore_to=args.restore_to)
         except (OSError, ValueError, sqlite3.Error, tarfile.TarError, EOFError, zlib.error) as exc:
             raise SystemExit(f"Verification failed. {exc}") from exc
-        print(json.dumps(
-            {"path": str(archive), "sha256": digest, "database": "ok", "media_files": media_files},
-            ensure_ascii=False,
-        ))
+        report = {"path": str(archive), "sha256": digest, "database": "ok", "media_files": media_files}
+        if args.restore_to is not None:
+            report["restored_to"] = str(args.restore_to.absolute())
+        print(json.dumps(report, ensure_ascii=False))
         return
 
     from app.config import settings
