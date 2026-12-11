@@ -65,7 +65,7 @@ The verified `backups/python-site-packages-before-*.zip` contains the previous p
 
 ### Backup tools
 
-Use Python 3.11+ and Git from this checkout to install or update the backup launcher and verifier in the v0.2.15 Windows package. Check which files need updating first.
+Use Python 3.11+ and Git from this checkout to install or update the backup launcher, verification, and recovery commands in the v0.2.15 Windows package. Use `--check` to see which files need updating.
 
 ```powershell
 py -3.11 scripts\update_standalone.py --backup-tools --check
@@ -77,7 +77,7 @@ Apply the update with the command below. Pass `--install-dir` followed by the pa
 py -3.11 scripts\update_standalone.py --backup-tools
 ```
 
-The updater checks that the verifier runs with the bundled Python, then installs `backup.bat` and `scripts/backup.py`. It preserves your settings and data and saves replaced files in `backups/standalone-code-*.zip` inside the installation.
+The updater uses the bundled Python to recover a sample database and media file into a temporary folder before it installs `backup.bat` and `scripts/backup.py`. It preserves your settings and data and saves replaced files in `backups/standalone-code-*.zip` inside the installation.
 
 ## Run from source
 
@@ -138,15 +138,19 @@ Verification checks the compressed archive and tests its SQLite snapshot in a te
 
 ### Recover a saved backup
 
-Add `--restore-to` to the verification command to recover the database and local media into a new folder. Choose a new folder inside an existing directory.
+Add `--restore-to` to the verification command to recover the database and local media. Replace `example.tgz` with your archive filename and choose a new recovery folder inside an existing directory. From a prepared source checkout, run the following command.
 
 ```powershell
 .\backup.bat --verify "backups\example.tgz" --restore-to "backups\recovered"
 ```
 
-The folder is published after the archive and SQLite checks pass. It contains `studio.db` and the archived media folders. Recovery accepts regular files and directories. Keep the recovered files in private storage with the matching `.env`.
+For the standalone app, apply the [backup tools update](#backup-tools) to install recovery, then run its launcher from PowerShell.
 
-To use this option in the Windows standalone app, first apply the [backup tools update](#backup-tools), then pass the same arguments to its launcher.
+```powershell
+& "$env:USERPROFILE\Apps\Colab-GPU-Studio\backup.bat" --verify "backups\example.tgz" --restore-to "backups\recovered"
+```
+
+Relative paths resolve from the launcher's folder. The recovered folder appears after the archive and SQLite checks pass and contains `studio.db` and the archived media folders. Recovery accepts regular files and directories. Keep the recovered files in private storage with the matching `.env`.
 
 ## Local verification
 

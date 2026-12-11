@@ -1,15 +1,18 @@
 """Update the credits dashboard or backup tools in Windows Studio 0.2.15."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
+import tarfile
 import tempfile
 import tomllib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -210,6 +213,37 @@ def replace_update(root, stage, relatives, backup_dir):
     return True
 
 
+def check_backup_recovery(stage, python):
+    sample = stage / "recovery-check"
+    sample.mkdir()
+    database = sample / "studio.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE example (value TEXT)")
+        connection.execute("INSERT INTO example VALUES ('sample setting')")
+        connection.commit()
+    media = sample / "example.txt"
+    media.write_text("Sample media", encoding="utf-8")
+    files = {"studio.db": database, "assets/example.txt": media}
+
+    archive_path = sample / "example.tgz"
+    with tarfile.open(archive_path, "w:gz") as archive:
+        for name, path in files.items():
+            archive.add(path, arcname=name)
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    recovered = sample / "recovered"
+    subprocess.run(
+        [
+            str(python), "-I", "-B", "-X", "utf8", str(stage / "scripts/backup.py"),
+            "--verify", str(archive_path), "--sha256", digest, "--restore-to", str(recovered),
+        ],
+        cwd=stage, stdout=subprocess.DEVNULL, timeout=30, check=True,
+    )
+    for name, path in files.items():
+        output = recovered / name
+        if not output.is_file() or output.read_bytes() != path.read_bytes():
+            raise ValueError("The staged backup script did not recover the sample database and media.")
+
+
 def update_backup_tools(root, check):
     if check:
         changes = changed_files(root, ROOT, BACKUP_FILES)
@@ -227,12 +261,7 @@ def update_backup_tools(root, check):
             shutil.copyfile(ROOT / name, target)
 
         python = install_path(root, "runtime/python/python.exe")
-        help_text = subprocess.check_output(
-            [str(python), "-I", "-B", "-X", "utf8", str(stage / "scripts/backup.py"), "--help"],
-            cwd=stage, encoding="utf-8", timeout=30,
-        )
-        if "--verify ARCHIVE" not in help_text or "--sha256 HASH" not in help_text:
-            raise ValueError("The staged backup script is missing its verification options.")
+        check_backup_recovery(stage, python)
 
         with update_lock(root) as backup_dir:
             if not replace_update(root, stage, BACKUP_FILES, backup_dir):
@@ -242,7 +271,7 @@ def update_backup_tools(root, check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
-    parser.add_argument("--backup-tools", action="store_true", help="Update the backup launcher and verifier.")
+    parser.add_argument("--backup-tools", action="store_true", help="Update the backup launcher and recovery tools.")
     parser.add_argument("--check", action="store_true", help="Report the status of the selected update.")
     args = parser.parse_args()
     if os.name != "nt":

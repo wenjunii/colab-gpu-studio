@@ -461,13 +461,15 @@ class WindowsBackupUpdateTests(unittest.TestCase):
         self.root.mkdir()
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
-    def test_updater_installs_verification_and_keeps_settings_and_data(self):
+    def create_bundled_python(self):
         runtime = self.root / "runtime"
         venv.EnvBuilder(with_pip=False).create(runtime)
         bundled = runtime / "python/python.exe"
         bundled.parent.mkdir()
         shutil.copyfile(runtime / "Scripts/python.exe", bundled)
 
+    def test_updater_installs_recovery_and_keeps_settings_and_data(self):
+        self.create_bundled_python()
         launcher = self.root / "backup.bat"
         previous = b"@echo previous launcher\r\n"
         launcher.write_bytes(previous)
@@ -512,6 +514,28 @@ class WindowsBackupUpdateTests(unittest.TestCase):
         self.assertIn("The installed backup tools are already current.", self.output.getvalue())
         self.assertEqual(list((self.root / "backups").glob("standalone-code-*.zip")), archive_paths)
         self.assertEqual({path: path.read_bytes() for path in protected}, protected)
+
+    def test_updater_rejects_a_candidate_that_does_not_recover_the_sample(self):
+        self.create_bundled_python()
+        source = self.workspace / "incomplete update"
+        candidate = source / "scripts/backup.py"
+        candidate.parent.mkdir(parents=True)
+        candidate.write_text('print("--verify ARCHIVE --sha256 HASH --restore-to DIRECTORY")\n', encoding="utf-8")
+        (source / "backup.bat").write_bytes(b"replacement launcher")
+
+        launcher = self.root / "backup.bat"
+        launcher.write_bytes(b"previous launcher")
+        script = self.root / "scripts/backup.py"
+        script.parent.mkdir()
+        script.write_bytes(b"previous script")
+
+        with patch.object(self.updater, "ROOT", source):
+            with self.assertRaisesRegex(ValueError, "did not recover the sample database and media"):
+                self.updater.update_backup_tools(self.root, check=False)
+
+        self.assertEqual(launcher.read_bytes(), b"previous launcher")
+        self.assertEqual(script.read_bytes(), b"previous script")
+        self.assertFalse((self.root / "backups").exists())
 
     def test_partial_update_restores_old_script_and_removes_new_launcher(self):
         script = self.root / "scripts/backup.py"
