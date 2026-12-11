@@ -136,6 +136,18 @@ For the standalone app, use the installed launcher.
 
 Verification checks the compressed archive and tests its SQLite snapshot in a temporary folder. It reports the SHA-256 checksum and the number of archived media files. To compare with a checksum you saved when creating the backup, add `--sha256` followed by that checksum.
 
+### Recover a saved backup
+
+Add `--restore-to` to the verification command to recover the database and local media into a new folder. Choose a new folder inside an existing directory.
+
+```powershell
+.\backup.bat --verify "backups\example.tgz" --restore-to "backups\recovered"
+```
+
+The folder is published after the archive and SQLite checks pass. It contains `studio.db` and the archived media folders. Recovery accepts regular files and directories. Keep the recovered files in private storage with the matching `.env`.
+
+To use this option in the Windows standalone app, first apply the [backup tools update](#backup-tools), then pass the same arguments to its launcher.
+
 ## Local verification
 
 For a quick Windows check, run the setup and launcher tests and the frontend contract check after installing the Python dependencies.
