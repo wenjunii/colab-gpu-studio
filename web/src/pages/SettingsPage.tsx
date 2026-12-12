@@ -43,8 +43,8 @@ export function SettingsPanel({
   const [oauthConfigured, setOauthConfigured] = useState(false);
 
   const activeCount = Number(usage?.active_runtimes ?? 0);
-  const dailyCap = usage?.daily_limit ?? settings?.budget?.daily_limit;
-  const used = usage?.daily_estimated_units ?? settings?.budget?.daily_estimated_units;
+  const dailyCap = usage?.daily_limit;
+  const used = usage?.daily_estimated_units;
   const pct = dailyCap != null && dailyCap > 0 && used != null ? Math.round((used / dailyCap) * 100) : null;
   const familyCount = new Set(workflows.map((w) => w.workflow_key)).size;
 

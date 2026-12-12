@@ -183,6 +183,10 @@
 .progressText { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-2); }
 .progress { height: 4px; overflow: hidden; border-radius: 2px; background: var(--card-3); }
 .progress span { display: block; height: 100%; border-radius: 2px; background: var(--primary); transition: width 0.3s; }
+.budgetRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; color: var(--text-2); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.budgetRow strong { color: var(--text); font-size: 1rem; }
+.progress[data-reached="true"] span { background: var(--danger); }
+.budgetWarning { color: var(--danger); }
 .progress[data-indeterminate="true"] span { width: 35%; animation: slide 1.3s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .cardActions { display: flex; gap: 8px; }
