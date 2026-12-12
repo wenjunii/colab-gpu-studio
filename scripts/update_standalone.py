@@ -34,6 +34,10 @@ WEB_INDEX = "web/dist/index.html"
 BACKUP_FILES = ("scripts/backup.py", "backup.bat")
 
 
+class DashboardUpdateNeeded(ValueError):
+    """A compatible package lacks part of the credits dashboard."""
+
+
 def git_read(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
@@ -85,6 +89,34 @@ def studio_running(root):
     )
 
 
+def dashboard_files(root):
+    """Inspect only the bundles referenced by the active page and their API support."""
+    html = install_path(root, WEB_INDEX).read_text(encoding="utf-8")
+    assets = sorted({
+        "web/dist" + path
+        for path in re.findall(r'["\'](/assets/index-[A-Za-z0-9_-]+\.(?:js|css))["\']', html)
+    })
+    javascript = [name for name in assets if name.endswith(".js")]
+    if len(javascript) != 1 or not any(name.endswith(".css") for name in assets):
+        raise DashboardUpdateNeeded("Expected one dashboard script and at least one stylesheet.")
+    for name in assets:
+        path = install_path(root, name)
+        if not path.is_file() or not path.stat().st_size:
+            raise DashboardUpdateNeeded(f"Missing or empty dashboard file: {name}")
+
+    bundle = install_path(root, javascript[0]).read_bytes()
+    routes = install_path(root, "api/app/compute_routes.py").read_bytes()
+    backend = install_path(root, "api/app/main.py").read_bytes()
+    missing = []
+    if b"/api/gpu/compute/credits?" not in bundle or b"/compute/credits" not in routes:
+        missing.append("Colab balance check")
+    if b"monthly_estimated_units" not in bundle or b"monthly_estimated_units" not in backend:
+        missing.append("rolling CU estimates")
+    if missing:
+        raise DashboardUpdateNeeded(f"Missing dashboard support for {', '.join(missing)}.")
+    return (*BACKEND_FILES, *assets, WEB_INDEX)
+
+
 def build_update(stage, revision):
     archive = stage / "source.zip"
     subprocess.run(
@@ -106,21 +138,9 @@ def build_update(stage, revision):
     subprocess.run([*command, "ci", "--no-audit", "--no-fund"], cwd=stage, env=env, check=True)
     subprocess.run([*command, "run", "build"], cwd=stage, env=env, check=True)
 
-    # Deploy only the bundles referenced by the generated entry point.
-    html = (stage / WEB_INDEX).read_text(encoding="utf-8")
-    assets = sorted(set(re.findall(r'["\'](/assets/index-[A-Za-z0-9_-]+\.(?:js|css))["\']', html)))
-    javascript = [asset for asset in assets if asset.endswith(".js")]
-    if len(javascript) != 1 or not any(asset.endswith(".css") for asset in assets):
-        raise ValueError("The generated page is missing the Studio JavaScript or stylesheet.")
-    bundle = (stage / ("web/dist" + javascript[0])).read_bytes()
-    if b"/api/gpu/compute/credits?" not in bundle:
-        raise ValueError("The generated page does not contain the Colab credits check.")
-    backend = (stage / "api/app/main.py").read_bytes()
-    if b"monthly_estimated_units" not in bundle or b"monthly_estimated_units" not in backend:
-        raise ValueError("The dashboard and API must both support rolling monthly estimates.")
     for name in BACKEND_FILES:
         compile((stage / name).read_bytes(), name, "exec")
-    return (*BACKEND_FILES, *("web/dist" + asset for asset in assets), WEB_INDEX)
+    return dashboard_files(stage)
 
 
 def replace_file(path, contents):
@@ -277,7 +297,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
     parser.add_argument("--backup-tools", action="store_true", help="Update the backup launcher and recovery tools.")
-    parser.add_argument("--check", action="store_true", help="Report the status of the selected update.")
+    parser.add_argument("--check", action="store_true", help="Inspect installed features without building or updating.")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
@@ -289,6 +309,12 @@ def main():
     active = studio_running(root)
     if args.check:
         print(f"Compatible Studio {VERSION} at {root}. Status: {'running' if active else 'stopped'}.")
+        try:
+            dashboard_files(root)
+        except DashboardUpdateNeeded as exc:
+            print(f"Dashboard update available. {exc}")
+        else:
+            print("Detected the Colab balance check and rolling CU estimates.")
         return
     if active:
         raise ValueError("Stop the Studio launcher and its workers before updating.")
