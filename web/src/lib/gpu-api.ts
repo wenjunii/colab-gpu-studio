@@ -90,6 +90,7 @@ export interface UsageReconciliationRow { job_id?: string; state?: string | null
 export interface GpuUsage {
   estimated_units?: number | null;
   daily_estimated_units?: number | null;
+  monthly_estimated_units?: number | null;
   actual_units?: number | null;
   unit_rate?: number | null;
   daily_limit?: number | null;
@@ -248,7 +249,7 @@ export const getGpuJob = (id: string) => apiFetch<GpuJob>(`/api/gpu/jobs/${encod
 export const cancelGpuJob = (id: string) => apiFetch<GpuJob>(`/api/gpu/jobs/${encodeURIComponent(id)}/cancel`, post({}));
 export const retryGpuJob = (id: string, idempotencyKey: string) => apiFetch<GpuJob>(`/api/gpu/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({}) });
 export const getGpuGallery = (projectId: string) => apiFetch<GalleryAsset[]>(`/api/gpu/gallery?project_id=${encodeURIComponent(projectId)}`);
-export const getGpuUsage = () => apiFetch<GpuUsage>('/api/gpu/usage');
+export const getGpuUsage = (signal?: AbortSignal) => apiFetch<GpuUsage>('/api/gpu/usage', { signal });
 export const getColabCredits = (accountId: string) =>
   apiFetch<ColabCredits>('/api/gpu/compute/credits?' + new URLSearchParams({ account_id: accountId }));
 export const getGpuSettings = () => apiFetch<GpuSettings>('/api/gpu/settings');

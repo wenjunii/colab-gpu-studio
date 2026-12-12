@@ -21,8 +21,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from offline_helpers import ROOT, npm_executable
 
 VERSION = "0.2.15"
-# The package's release lock identifies the compatible credits snapshot.
-CREDITS_REVISION = "c80eaac75a61896e0003784b0d80e0a1ae180745"
+# Always identify the package by its original dependency lock, even after a dashboard update.
+PACKAGE_REVISION = "c80eaac75a61896e0003784b0d80e0a1ae180745"
+CREDITS_REVISION = "9207b36623ee8f555e9bf4f534f445bb49563171"
 BACKEND_FILES = (
     "api/app/main.py",
     "api/app/compute_routes.py",
@@ -51,16 +52,16 @@ def install_path(root, relative):
     return path
 
 
-def check_installation(root, revision):
+def check_installation(root):
     expected_header = f"Colab GPU Studio {VERSION} standalone build"
     build_info = install_path(root, "BUILD_INFO.txt").read_text(encoding="utf-8-sig").splitlines()
-    source = tomllib.loads(git_read("show", f"{revision}:pyproject.toml").decode("utf-8"))
+    source = tomllib.loads(git_read("show", f"{PACKAGE_REVISION}:pyproject.toml").decode("utf-8"))
     if not build_info or build_info[0].strip() != expected_header or source["project"]["version"] != VERSION:
         raise ValueError(f"This updater requires the Studio {VERSION} source and standalone package.")
     installed_lock = install_path(root, "requirements.lock").read_bytes()
-    source_lock = git_read("show", f"{revision}:requirements.lock")
+    source_lock = git_read("show", f"{PACKAGE_REVISION}:requirements.lock")
     if installed_lock.replace(b"\r\n", b"\n") != source_lock.replace(b"\r\n", b"\n"):
-        raise ValueError("The installed Python dependency lock differs from the source dependency lock.")
+        raise ValueError("The installed Python dependency lock differs from the original package lock.")
     for relative in ("Colab-GPU-Studio.exe", "runtime/python/python.exe", WEB_INDEX, *BACKEND_FILES):
         if not install_path(root, relative).is_file():
             raise ValueError(f"Missing standalone file: {relative}")
@@ -111,8 +112,12 @@ def build_update(stage, revision):
     javascript = [asset for asset in assets if asset.endswith(".js")]
     if len(javascript) != 1 or not any(asset.endswith(".css") for asset in assets):
         raise ValueError("The generated page is missing the Studio JavaScript or stylesheet.")
-    if b"/api/gpu/compute/credits?" not in (stage / ("web/dist" + javascript[0])).read_bytes():
+    bundle = (stage / ("web/dist" + javascript[0])).read_bytes()
+    if b"/api/gpu/compute/credits?" not in bundle:
         raise ValueError("The generated page does not contain the Colab credits check.")
+    backend = (stage / "api/app/main.py").read_bytes()
+    if b"monthly_estimated_units" not in bundle or b"monthly_estimated_units" not in backend:
+        raise ValueError("The dashboard and API must both support rolling monthly estimates.")
     for name in BACKEND_FILES:
         compile((stage / name).read_bytes(), name, "exec")
     return (*BACKEND_FILES, *("web/dist" + asset for asset in assets), WEB_INDEX)
@@ -277,8 +282,7 @@ def main():
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
     root = args.install_dir.resolve(strict=True)
-    revision = CREDITS_REVISION
-    check_installation(root, revision)
+    check_installation(root)
     if args.backup_tools:
         update_backup_tools(root, args.check)
         return
@@ -288,10 +292,10 @@ def main():
         return
     if active:
         raise ValueError("Stop the Studio launcher and its workers before updating.")
-    print(f"Building the credits update from Git commit {revision[:12]}.", flush=True)
+    print(f"Building the credits update from Git commit {CREDITS_REVISION[:12]}.", flush=True)
     with tempfile.TemporaryDirectory(prefix="studio-standalone-update-") as directory:
         stage = Path(directory)
-        relatives = build_update(stage, revision)
+        relatives = build_update(stage, CREDITS_REVISION)
         apply_update(root, stage, relatives)
 
 

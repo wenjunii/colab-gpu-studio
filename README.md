@@ -8,7 +8,7 @@ Colab GPU Studio based on upstream **v0.2.15** with Windows compatibility fixes 
 - **Model installation is deferred.** No model weights are included in this repository.
 - **Real GPU use is disabled** until a model, CU rate, and spending budget are selected.
 - Set up Google Drive and Colab OAuth for your own installation. Store credentials and the account database locally.
-- The **Compute (算力)** page shows Studio's daily and monthly budgets and where outputs and models are configured to go. **Check balance (查询余额)** reads the selected Colab account's balance. The read works with real GPU execution disabled. If Google returns only your plan, use the Google Colab link to view your balance.
+- The **Compute (算力)** page shows where outputs and models are stored. **Check balance (查询余额)** reads the selected Colab account's balance, even with real GPU execution disabled. If Google returns only your plan, use the Google Colab link to view your balance.
 
 See [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) for configuration and validation details.
 
@@ -27,11 +27,17 @@ Use the desktop shortcut or run `%USERPROFILE%\Apps\Colab-GPU-Studio\start.bat`.
 
 If the balance check asks you to reconnect, open **Settings (设置) → Google accounts (Google 账号)** and choose **Reauthorize (重新授权)** or **Authorize (授权)** on the **Colab** row. Sign in to the same Google account, then return to **Compute → Check balance**.
 
+### Track Studio usage
+
+On **Compute → Studio usage and budgets (Studio 用量与预算)**, compare estimated compute units (CU) for the last 24 hours and 31 days with the daily and monthly limits. These rolling totals use completed usage records across your Studio accounts and exclude simulated jobs. Active reservations can also affect whether Studio accepts a new job.
+
+Open **Compute** or choose **Refresh (刷新)** to read the latest local usage records. The meters appear when a CU-per-minute rate (`GPU_UNIT_RATE`) and positive limits are configured. **Check balance** separately queries Google for the selected account.
+
 ## Update the Windows standalone app
 
 ### Credits dashboard
 
-The updater applies the credits dashboard to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check whether the installation supports this update.
+The updater applies the credits dashboard and rolling budget meters to the existing v0.2.15 Windows package. Use a Git checkout with full history, Python 3.11+, and Node.js/npm. Run the compatibility check from the checkout.
 
 ```powershell
 py -3.11 scripts\update_standalone.py --check
@@ -43,7 +49,7 @@ Stop Studio and run the updater. Pass `--install-dir` followed by the installati
 py -3.11 scripts\update_standalone.py
 ```
 
-The script builds the credits dashboard from the verified snapshot for the v0.2.15 package. It builds in a temporary directory, applies the backend and web files, and saves the replaced files in the installation's `backups/` folder. Restart Studio with `start.bat` after the update finishes.
+The script checks the original package's dependency lock and builds the dashboard from a tested Git commit in a temporary directory. It updates the backend and web files and saves the replaced files in the installation's `backups/` folder. Your settings, data, and bundled Python libraries stay in place. Restart Studio with `start.bat` after the update finishes.
 
 ### Bundled cryptography and Pillow
 
@@ -161,7 +167,7 @@ For a quick Windows check, run the setup and launcher tests and the frontend con
 npm.cmd --prefix web run test:contract
 ```
 
-Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel in Chromium with simulated replies.
+Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel, rolling budget meters, and refresh behavior in Chromium with simulated replies.
 
 ```powershell
 py -3.11 scripts\setup_source.py --test

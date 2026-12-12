@@ -449,8 +449,8 @@ class WindowsBackupLauncherTests(unittest.TestCase):
                 self.assertEqual([Path(path) for path in launched["pythonpath"].split(os.pathsep)], imports)
 
 
-@unittest.skipUnless(os.name == "nt", "Windows standalone backup updater")
-class WindowsBackupUpdateTests(unittest.TestCase):
+@unittest.skipUnless(os.name == "nt", "Windows standalone updater")
+class WindowsStandaloneUpdateTests(unittest.TestCase):
     def setUp(self):
         with patch.dict(sys.modules, {"offline_helpers": offline_helpers}):
             from scripts import update_standalone
@@ -460,6 +460,29 @@ class WindowsBackupUpdateTests(unittest.TestCase):
         self.root = self.workspace / "standalone"
         self.root.mkdir()
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_compatibility_uses_original_package_lock_after_dashboard_changes(self):
+        updater = self.updater
+        header = f"Colab GPU Studio {updater.VERSION} standalone build\n"
+        (self.root / "BUILD_INFO.txt").write_text(header, encoding="utf-8")
+        for name in ("Colab-GPU-Studio.exe", "runtime/python/python.exe", updater.WEB_INDEX, *updater.BACKEND_FILES):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+        def git_read(command, path):
+            self.assertEqual(command, "show")
+            if path.endswith(":pyproject.toml"):
+                return f'[project]\nversion = "{updater.VERSION}"\n'.encode()
+            return b"original\n" if path == f"{updater.PACKAGE_REVISION}:requirements.lock" else b"newer\n"
+
+        lock = self.root / "requirements.lock"
+        with patch.object(updater, "git_read", side_effect=git_read):
+            lock.write_bytes(b"original\r\n")
+            updater.check_installation(self.root)
+            lock.write_bytes(b"newer\n")
+            with self.assertRaisesRegex(ValueError, "original package lock"):
+                updater.check_installation(self.root)
 
     def create_bundled_python(self):
         runtime = self.root / "runtime"

@@ -1,6 +1,7 @@
 """CU reconciliation: balance sampling, attribution and idle-runtime detection."""
 
 import time
+from types import SimpleNamespace
 
 import pytest
 from app.db import Store
@@ -204,3 +205,40 @@ def test_usage_reports_measured_versus_estimated(tmp_path, monkeypatch):
     assert reconciliation["variance_units"] == pytest.approx(0.175 - 0.26)
     assert result["actual_units"] == pytest.approx(0.175)
     assert "ccu" in result and result["ccu"]["sampled_at"] == 5.0
+
+
+def test_usage_estimates_follow_rolling_budget_windows(tmp_path, monkeypatch):
+    from app import main
+
+    repo = make_repo(tmp_path)
+    now = 1_800_000_000
+    day = 86400
+    monkeypatch.setattr(main, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setenv("GPU_UNIT_RATE", "1")
+    rows = [
+        {"created_epoch": now, "units_estimate": 0.25, "units_actual": 0.2},
+        {"created_epoch": now - day, "units_estimate": 3},
+        {"created_epoch": now - day - 1, "units_estimate": 4},
+        {"epoch": now - 31 * day, "units": 5},
+        {"created_epoch": now - 31 * day - 1, "units": 7},
+        {"created_epoch": now, "units": 50, "mock": True},
+        {"created_epoch": now, "units": 50, "simulated": True},
+        {"created_epoch": now, "units": 50, "provider": "mock"},
+    ]
+    for row in rows:
+        repo.create("usage", OWNER, row)
+    repo.create("usage", "other-owner", {"created_epoch": now, "units": 50})
+
+    result = main.usage(repo.store, OWNER)
+    assert result["daily_estimated_units"] == 3.25
+    assert result["monthly_estimated_units"] == 12.25
+    assert result["estimated_units"] == 19.25
+    assert result["actual_units"] == 0.2
+
+    empty = main.usage(repo.store, "new-owner")
+    assert empty["daily_estimated_units"] == empty["monthly_estimated_units"] == 0
+    monkeypatch.delenv("GPU_UNIT_RATE")
+    unknown = main.usage(repo.store, OWNER)
+    assert unknown["monthly_estimated_units"] is None
+    assert unknown["daily_estimated_units"] is None
+    assert unknown["actual_units"] == 0.2

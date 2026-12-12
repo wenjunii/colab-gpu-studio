@@ -270,6 +270,9 @@ export default function App() {
   const submitting = useRef(false);
   const [settings, setSettings] = useState<GpuSettings | null>(null);
   const [usage, setUsage] = useState<GpuUsage | null>(null);
+  const [usageRefresh, setUsageRefresh] = useState(0);
+  const [refreshingUsage, setRefreshingUsage] = useState(false);
+  const [usageError, setUsageError] = useState('');
   const [specs, setSpecs] = useState<ComputeSpec[]>([]);
   const [specsNote, setSpecsNote] = useState('');
   const [error, setError] = useState('');
@@ -310,10 +313,9 @@ export default function App() {
       getGpuWorkflows(),
       getGpuPresets(),
       getGpuSettings(),
-      getGpuUsage(),
     ]).then((results) => {
       if (!alive) return;
-      const [projR, modR, wfR, preR, setR, useR] = results;
+      const [projR, modR, wfR, preR, setR] = results;
       if (projR.status === 'fulfilled') {
         setProjects(projR.value);
         // Restore the last chosen project when it still exists; otherwise fall back to the first one.
@@ -340,10 +342,31 @@ export default function App() {
       }
       if (preR.status === 'fulfilled') setPresets(preR.value);
       if (setR.status === 'fulfilled') setSettings(setR.value);
-      if (useR.status === 'fulfilled') setUsage(useR.value);
     }).catch((cause) => alive && setError(apiMessage(cause)));
     return () => { alive = false; };
   }, [loggedIn, loginRefresh]);
+
+  useEffect(() => {
+    if (!loggedIn) {
+      setSettings(null);
+      setUsage(null);
+      setUsageError('');
+      return;
+    }
+    if (tab !== '算力' && tab !== '设置') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setRefreshingUsage(true);
+    setUsageError('');
+    getGpuUsage(signal).then((next) => {
+      if (!signal.aborted) setUsage(next);
+    }).catch(() => {
+      if (!signal.aborted) setUsageError('无法刷新 Studio 用量，数据可能已过期。');
+    }).finally(() => {
+      if (!signal.aborted) setRefreshingUsage(false);
+    });
+    return () => controller.abort();
+  }, [loggedIn, tab, usageRefresh]);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -748,6 +771,8 @@ export default function App() {
     return <Login onLoggedIn={() => { setLoggedIn(true); setLoginRefresh((c) => c + 1); }} />;
   }
 
+  // A fresh snapshot may explicitly report unknown usage when the CU rate is removed.
+  const currentUsage = usage ?? settings?.budget ?? null;
   return (
     <div className="app">
       <header className="topbar">
@@ -873,7 +898,10 @@ export default function App() {
         {tab === '算力' && (
           <ComputePage
             settings={settings}
-            usage={usage}
+            usage={currentUsage}
+            usageError={usageError}
+            refreshingUsage={refreshingUsage}
+            onRefreshUsage={() => setUsageRefresh((count) => count + 1)}
             accounts={accounts}
             instances={instances}
             onContinue={continueInstance}
@@ -895,12 +923,12 @@ export default function App() {
             instances={instances}
             onRefreshInstances={() => resourceRefresh.current?.()}
             settings={settings}
-            usage={usage}
+            usage={currentUsage}
             specs={specs}
             specsNote={specsNote}
             workflows={workflows}
             loading={loading}
-            error={error}
+            error={error || usageError}
             onConnect={(purpose) => void action('connect', async () => {
               const url = await startGoogleAuth(purpose);
               if (url) window.location.href = url;

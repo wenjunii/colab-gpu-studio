@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cpu, Layers, Monitor, HardDrive, Leaf, Boxes, Sparkles, ChevronDown, Info, Square, Search } from 'lucide-react';
+import { Cpu, Layers, Monitor, HardDrive, Leaf, Boxes, Sparkles, ChevronDown, Info, Square, Search, Gauge, RefreshCw } from 'lucide-react';
 import type { ComputeSpec, GpuSettings, GpuUsage } from '../lib/gpu-api';
 import { ComputeSpecs } from '../components/ComputeSpecs';
 import { InstanceCenter } from '../components/InstanceCenter';
@@ -12,11 +12,48 @@ import { cuNumber, shown } from '../lib/ui-helpers';
 
 const STRATEGY_ICON = { save: Leaf, batch: Boxes, smart: Sparkles } as const;
 
+function BudgetRow({ label, estimate, limit }: {
+  label: string;
+  estimate?: number | null;
+  limit?: number | null;
+}) {
+  const amount = estimate == null ? '—' : `${cuNumber(estimate)} CU`;
+  const cap = limit == null ? '—' : `${limit} CU`;
+  const reached = estimate != null && limit != null && estimate >= limit;
+  return (
+    <div className={styles.progressBlock}>
+      <div className={styles.budgetRow}>
+        <span>{label}</span>
+        <span><strong>{amount}</strong> / <span>{cap}</span></span>
+      </div>
+      {estimate != null && limit != null && limit > 0 && (
+        <div
+          className={styles.progress}
+          role="meter"
+          aria-label={label}
+          aria-valuemin={0}
+          aria-valuemax={limit}
+          aria-valuenow={Math.min(estimate, limit)}
+          aria-valuetext={`${amount} / ${cap}`}
+          data-reached={reached}
+        >
+          <span style={{ width: `${Math.min(100, estimate / limit * 100)}%` }} />
+        </div>
+      )}
+      {reached && <small className={styles.budgetWarning}>{estimate > limit ? '超出预算' : '已达预算'}</small>}
+    </div>
+  );
+}
+
 export function ComputePage({
-  settings, usage, accounts = [], instances = [], onStop, onCheck, onContinue, onOpenWorkbench, onRefreshInstances, loadingStop, loadingCheck, specs = [], specsNote = '', error = '',
+  settings, usage, usageError, refreshingUsage, onRefreshUsage, accounts = [], instances = [],
+  onStop, onCheck, onContinue, onOpenWorkbench, onRefreshInstances, loadingStop, loadingCheck, specs = [], specsNote = '', error = '',
 }: {
   settings: GpuSettings | null;
   usage: GpuUsage | null;
+  usageError?: string;
+  refreshingUsage?: boolean;
+  onRefreshUsage?: () => void;
   accounts?: GpuAccount[];
   instances?: GpuInstance[];
   onStop?: () => void;
@@ -33,10 +70,6 @@ export function ComputePage({
   const [open, setOpen] = useState<string>('');
   const realEnabled = Boolean(settings?.real_enabled) && settings?.offline_mode !== true;
   const activeCount = Number(usage?.active_runtimes ?? 0);
-  const estimated = usage?.daily_estimated_units;
-  const actual = usage?.actual_units;
-  const dailyLimit = usage?.daily_limit ?? settings?.budget?.daily_limit;
-  const monthlyLimit = usage?.monthly_limit ?? settings?.budget?.monthly_limit;
   const outputStorage = settings?.storage === 'drive' ? 'Google 云盘' : settings?.storage === 'local' ? '本站服务器' : '—';
   const modelCache = settings?.model_cache === 'drive' ? 'Google 云盘' : settings?.model_cache === 'off' ? '未启用' : '—';
   const recon = usage?.reconciliation;
@@ -60,18 +93,25 @@ export function ComputePage({
 
       <ColabCreditsCard accounts={accounts} offline={settings?.offline_mode === true} />
 
-      <Card icon={<HardDrive size={17} strokeWidth={1.6} aria-hidden />} title="Studio 用量与预算">
-        <div className={styles.grid2}>
-          <div className={styles.statBox}><small className="muted">近 24 小时估算</small><strong>{cuNumber(estimated)}<em> CU</em></strong></div>
-          <div className={styles.statBox}><small className="muted">累计实测扣费</small><strong>{cuNumber(actual)}<em> CU</em></strong></div>
-          <div className={styles.statBox}><small className="muted">Studio 日预算</small><strong>{shown(dailyLimit)}<em> CU</em></strong></div>
-          <div className={styles.statBox}><small className="muted">Studio 月预算</small><strong>{shown(monthlyLimit)}<em> CU</em></strong></div>
-        </div>
+      <Card
+        icon={<Gauge size={17} strokeWidth={1.6} aria-hidden />}
+        title="Studio 用量与预算"
+        aside={onRefreshUsage && (
+          <button className={styles.linkButton} type="button" disabled={refreshingUsage} onClick={onRefreshUsage} aria-label="刷新 Studio 用量">
+            <RefreshCw size={14} aria-hidden className={refreshingUsage ? styles.spin : undefined} />
+            {refreshingUsage ? '刷新中' : '刷新'}
+          </button>
+        )}
+      >
+        {usageError && <p className="status error" role="alert">{usageError}</p>}
+        <BudgetRow label="近 24 小时估算" estimate={usage?.daily_estimated_units} limit={usage?.daily_limit} />
+        <BudgetRow label="近 31 天估算" estimate={usage?.monthly_estimated_units} limit={usage?.monthly_limit} />
+        {usage?.unit_rate === null && <p className="muted small">暂未设置每分钟的 CU 费率，无法估算用量。</p>}
       </Card>
 
       <Card icon={<HardDrive size={17} strokeWidth={1.6} aria-hidden />} title="扣费对账（Google 实测）">
         <div className={styles.grid2}>
-          <div className={styles.statBox}><small className="muted">实测扣费</small><strong>{cuNumber(recon?.measured_actual_units)}<em> CU</em></strong><small className="muted">任务前后余额差</small></div>
+          <div className={styles.statBox}><small className="muted">累计实测扣费</small><strong>{cuNumber(usage?.actual_units ?? recon?.measured_actual_units)}<em> CU</em></strong><small className="muted">任务前后余额差</small></div>
           <div className={styles.statBox}><small className="muted">同期估算</small><strong>{cuNumber(recon?.measured_estimated_units)}<em> CU</em></strong><small className="muted">按费率高估多</small></div>
           <div className={styles.statBox}><small className="muted">差额</small><strong>{cuNumber(recon?.variance_units)}<em> CU</em></strong><small className="muted">实测 − 估算</small></div>
           <div className={styles.statBox}><small className="muted">可对账任务</small><strong>{shown(recon?.measured_jobs)}<em> / {shown((recon?.measured_jobs || 0) + (recon?.unmeasured_jobs || 0))}</em></strong></div>

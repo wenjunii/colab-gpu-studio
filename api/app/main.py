@@ -55,12 +55,16 @@ def usage(st, owner):
     now = time.time()
     rows = repo.list("usage", owner)
     real = [r for r in rows if not r.get("mock") and not r.get("simulated") and r.get("provider") != "mock"]
-    estimate = sum(float(r.get("units_estimate", r.get("units", 0)) or 0) for r in real)
-    daily = sum(
-        float(r.get("units_estimate", r.get("units", 0)) or 0)
-        for r in real
-        if float(r.get("created_epoch", 0)) > now - 86400
-    )
+    estimate = daily = monthly = 0.0
+    for row in real:
+        units = float(row.get("units_estimate", row.get("units", 0)) or 0)
+        estimate += units
+        recorded = float(row.get("created_epoch") or row.get("epoch") or 0)
+        # Studio uses rolling windows, including entries exactly on the cutoff.
+        if now - 31 * 86400 <= recorded <= now:
+            monthly += units
+            if recorded >= now - 86400:
+                daily += units
     leases = [r for r in repo.list("leases", owner) if r.get("state") != "deleted"]
     measured = [r for r in real if r.get("units_actual") is not None]
     measured_actual = sum(float(r.get("units_actual") or 0) for r in measured)
@@ -92,6 +96,7 @@ def usage(st, owner):
         "estimated_units": estimate if cfg.unit_rate is not None else None,
         "actual_units": measured_actual if measured else None,
         "daily_estimated_units": daily if cfg.unit_rate is not None else None,
+        "monthly_estimated_units": monthly if cfg.unit_rate is not None else None,
         "unit_rate": cfg.unit_rate,
         "rate_unit": "compute_units_per_minute",
         "rate_source": "administrator_estimate" if cfg.unit_rate is not None else "unknown",
