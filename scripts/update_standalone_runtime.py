@@ -19,7 +19,6 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from update_standalone import (
-    CREDITS_REVISION,
     check_installation,
     git_read,
     install_path,
@@ -227,7 +226,7 @@ def main():
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
     root = args.install_dir.resolve(strict=True)
-    check_installation(root, CREDITS_REVISION)
+    check_installation(root)
     packages = install_path(root, SITE_PACKAGES)
     versions = installed_versions(packages)
     challenge = probe_runtime(root, packages, versions)

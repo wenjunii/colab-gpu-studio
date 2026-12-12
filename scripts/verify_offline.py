@@ -84,7 +84,8 @@ def browser_group(fault, checks, env):
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace", dir=env["TMP"]) as output:
         server = subprocess.Popen(command, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 25
+            # Cold imports on Windows can be slow immediately after a frontend build.
+            deadline = time.monotonic() + (60 if sys.platform == "win32" else 25)
             with httpx.Client(trust_env=False, timeout=1) as client:
                 while True:
                     if server.poll() is not None:

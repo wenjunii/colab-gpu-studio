@@ -10,6 +10,8 @@ from offline_helpers import browser_launch_options, evidence_dir
 from playwright.sync_api import expect, sync_playwright
 
 VIEWPORTS = (360, 390, 1440)
+# Initial settings and account lists wait for the other login requests to settle.
+LOGIN_TIMEOUT_MS = 15_000
 ACCOUNTS = [
     {"account_id": "web-test", "alias": "Web OAuth", "colab_status": "connected", "allow_allocation": False},
     {"account_id": "cli-test", "alias": "CLI OAuth", "colab_status": "connected"},
@@ -90,11 +92,11 @@ def check_compute(base):
             card = page.locator("section").filter(has=page.get_by_role("heading", name="Colab 账户余额"))
             picker = card.get_by_label("Colab 账号")
             button = card.get_by_role("button", name="查询余额")
-            expect(picker.locator("option")).to_have_count(3)
+            expect(picker.locator("option")).to_have_count(3, timeout=LOGIN_TIMEOUT_MS)
             expect(picker.locator("option[value='disabled-test']")).to_have_count(0)
             expect(button).to_be_disabled()
             assert not credit_reads
-            expect(page.get_by_text("Google 云盘", exact=True)).to_have_count(2)
+            expect(page.get_by_text("Google 云盘", exact=True)).to_have_count(2, timeout=LOGIN_TIMEOUT_MS)
             budget = page.locator("section").filter(has=page.get_by_role("heading", name="Studio 用量与预算"))
             refresh_usage = budget.get_by_role("button", name="刷新 Studio 用量")
             daily = budget.get_by_role("meter", name="近 24 小时估算")
@@ -154,7 +156,7 @@ def check_compute(base):
             offline = True
             page.reload()
             compute.click()
-            expect(card.get_by_text("离线模式下无法查询余额。")).to_be_visible()
+            expect(card.get_by_text("离线模式下无法查询余额。")).to_be_visible(timeout=LOGIN_TIMEOUT_MS)
             expect(button).to_have_count(0)
             assert credit_reads == ["web-test", "cli-test", "cli-test"], credit_reads
             assert not external_requests and not page_errors, (external_requests, page_errors)

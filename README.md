@@ -37,7 +37,7 @@ Open **Compute** or choose **Refresh (刷新)** to read the latest local usage r
 
 ### Credits dashboard
 
-The updater applies the credits dashboard and rolling budget meters to the existing v0.2.15 Windows package. It uses Python 3.11+, Git, and Node.js/npm. From the checkout, check whether the installation supports this update.
+The updater applies the credits dashboard and rolling budget meters to the existing v0.2.15 Windows package. Use a Git checkout with full history, Python 3.11+, and Node.js/npm. Run the compatibility check from the checkout.
 
 ```powershell
 py -3.11 scripts\update_standalone.py --check
@@ -49,7 +49,7 @@ Stop Studio and run the updater. Pass `--install-dir` followed by the installati
 py -3.11 scripts\update_standalone.py
 ```
 
-The script builds the credits dashboard from the verified snapshot for the v0.2.15 package. It builds in a temporary directory, applies the backend and web files, and saves the replaced files in the installation's `backups/` folder. Restart Studio with `start.bat` after the update finishes.
+The script checks the original package's dependency lock and builds the dashboard from a tested Git commit in a temporary directory. It updates the backend and web files and saves the replaced files in the installation's `backups/` folder. Your settings, data, and bundled Python libraries stay in place. Restart Studio with `start.bat` after the update finishes.
 
 ### Bundled cryptography and Pillow
 
@@ -167,7 +167,7 @@ For a quick Windows check, run the setup and launcher tests and the frontend con
 npm.cmd --prefix web run test:contract
 ```
 
-Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel in Chromium with simulated replies.
+Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel, rolling budget meters, and refresh behavior in Chromium with simulated replies.
 
 ```powershell
 py -3.11 scripts\setup_source.py --test
