@@ -2,7 +2,15 @@
 
 ## Installation and source checkout
 
-The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. Use `scripts/update_standalone.py` for the credits dashboard and `scripts/update_standalone_runtime.py` for the bundled cryptography and Pillow upgrade. The commands are in the [README](../README.md#update-the-windows-standalone-app).
+The standalone app is installed under `%USERPROFILE%\Apps\Colab-GPU-Studio`. Syncing the source checkout leaves that installation unchanged. Run these checks from the checkout to inspect the installed dashboard, backup tools, and bundled libraries.
+
+```powershell
+py -3.11 scripts\update_standalone.py --check
+py -3.11 scripts\update_standalone.py --backup-tools --check
+py -3.11 scripts\update_standalone_runtime.py --check
+```
+
+The first check reports whether the dashboard files include the Colab balance check and rolling CU estimates. A compatible installation can still need an update. Follow the [Windows update instructions](../README.md#update-the-windows-standalone-app) to apply each update separately.
 
 The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
 
@@ -39,7 +47,7 @@ BIND_IP=127.0.0.1
 BIND_PORT=8788
 ```
 
-The CU limits are application defaults, not a statement of the Google account's subscription allowance or remaining balance. Review them and set an appropriate CU-per-minute rate before enabling real compute.
+The CU limits are Studio defaults for the last 24 hours and 31 days. With `GPU_UNIT_RATE` blank, the [usage panel](../README.md#track-studio-usage) shows a dash for each estimate. The selected Google account's balance is available separately through **Check balance**. Review the limits and set an appropriate CU-per-minute rate before enabling real compute.
 
 The app creates its model cache at `AI-Studio/owner/models` and environment cache at `AI-Studio/owner/runtime-cache` in Drive. These folders are ready in the active installation. **Models will be selected and installed later**; preparing model caches or running GPU smoke tests is not part of the repository sync.
 

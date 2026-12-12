@@ -337,6 +337,7 @@ class GitHubSyncTests(unittest.TestCase):
         self.author = self.email
         self.head = "a" * 40
         self.merge = "b" * 40
+        self.history = ""
         self.stale_main = False
         self.pull = {
             "base": {"ref": "main"},
@@ -347,7 +348,7 @@ class GitHubSyncTests(unittest.TestCase):
             "merge_commit_sha": self.merge,
         }
         self.enterContext(patch.object(self.sync, "output", side_effect=self.command))
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def command(self, *args):
         self.commands.append(args)
@@ -357,6 +358,8 @@ class GitHubSyncTests(unittest.TestCase):
             return self.email
         if args == ("git", "rev-parse", "HEAD"):
             return self.head
+        if args[:2] == ("git", "log"):
+            return self.history
         if args[:2] == ("gh", "api"):
             return json.dumps(self.pull)
         if args[:3] == ("gh", "pr", "merge"):
@@ -366,6 +369,30 @@ class GitHubSyncTests(unittest.TestCase):
         if self.stale_main and args == ("git", "merge-base", "--is-ancestor", self.sync.MAIN, self.sync.ORIGIN_MAIN):
             raise subprocess.CalledProcessError(1, args)
         return ""
+
+    def test_check_reviews_outgoing_history_without_pushing_or_merging(self):
+        self.history = f"aaaaaaa\0{self.email}\0{self.email}\nbbbbbbb\0{self.email}\0noreply@github.com"
+        with patch.object(sys, "argv", ["sync_github.py", "--check"]):
+            self.sync.main()
+        self.assertIn("2 total", self.output.getvalue())
+        self.assertIn((
+            "git", "log", "--no-show-signature", "--format=%h%x00%ae%x00%ce", f"{self.sync.ORIGIN_MAIN}..{self.head}",
+        ), self.commands)
+        self.assertTrue(all(cmd[0] == "git" for cmd in self.commands))
+        self.assertFalse(any(cmd[1] in {"push", "merge", "switch"} for cmd in self.commands))
+
+    def test_check_flags_earlier_author_and_committer_without_printing_private_email(self):
+        private = "personal@example.com"
+        for role, author, committer in (("author", private, self.email), ("committer", self.email, private)):
+            with self.subTest(role=role):
+                self.history = f"aaaaaaa\0{self.email}\0{self.email}\nbbbbbbb\0{author}\0{committer}"
+                with self.assertRaisesRegex(ValueError, f"bbbbbbb.*{role}") as result:
+                    self.sync.check_outgoing()
+                self.assertNotIn(private, str(result.exception) + self.output.getvalue())
+
+    def test_check_handles_up_to_date_branch(self):
+        self.sync.check_outgoing()
+        self.assertIn("No outgoing commits", self.output.getvalue())
 
     def test_passes_noreply_and_the_tested_head_to_github(self):
         self.sync.sync(2)
@@ -456,7 +483,7 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
             from scripts import update_standalone
 
         self.updater = update_standalone
-        self.workspace = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="studio backup update ")))
+        self.workspace = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="studio standalone update ")))
         self.root = self.workspace / "standalone"
         self.root.mkdir()
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -483,6 +510,53 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
             lock.write_bytes(b"newer\n")
             with self.assertRaisesRegex(ValueError, "original package lock"):
                 updater.check_installation(self.root)
+
+    def create_dashboard(self):
+        files = {
+            self.updater.WEB_INDEX: (
+                b'<script type="module" src="/assets/index-active.js"></script>'
+                b'<link rel="stylesheet" href="/assets/index-active.css">'
+            ),
+            "web/dist/assets/index-active.js": b"/api/gpu/compute/credits? monthly_estimated_units",
+            "web/dist/assets/index-active.css": b"body {}",
+            "api/app/compute_routes.py": b'@router.get("/compute/credits")',
+            "api/app/main.py": b"monthly_estimated_units",
+        }
+        for name, contents in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+        return files
+
+    def test_dashboard_check_reports_features_without_building_or_writing(self):
+        files = self.create_dashboard()
+        with (
+            patch.object(sys, "argv", ["update_standalone.py", "--check", "--install-dir", str(self.root)]),
+            patch.object(self.updater, "check_installation"),
+            patch.object(self.updater, "studio_running", return_value=True),
+            patch.object(self.updater, "build_update") as build,
+        ):
+            self.updater.main()
+            build.assert_not_called()
+        self.assertIn("Detected the Colab balance check and rolling CU estimates", self.output.getvalue())
+        self.assertEqual({p.relative_to(self.root).as_posix(): p.read_bytes()
+                          for p in self.root.rglob("*") if p.is_file()}, files)
+
+    def test_dashboard_check_ignores_unused_bundles_and_requires_both_api_features(self):
+        files = self.create_dashboard()
+        script = "web/dist/assets/index-active.js"
+        (self.root / "web/dist/assets/index-unused.js").write_bytes(files[script])
+        for name, content, expected in (
+            (script, b"/api/gpu/compute/credits?", "rolling CU estimates"),
+            ("api/app/main.py", b"daily_estimated_units", "rolling CU estimates"),
+            ("api/app/compute_routes.py", b"", "Colab balance check"),
+            ("web/dist/assets/index-active.css", b"", "Missing or empty"),
+        ):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(content)
+                with self.assertRaisesRegex(self.updater.DashboardUpdateNeeded, expected):
+                    self.updater.dashboard_files(self.root)
+                (self.root / name).write_bytes(files[name])
 
     def create_bundled_python(self):
         runtime = self.root / "runtime"

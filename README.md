@@ -31,25 +31,36 @@ If the balance check asks you to reconnect, open **Settings (设置) → Google 
 
 On **Compute → Studio usage and budgets (Studio 用量与预算)**, compare estimated compute units (CU) for the last 24 hours and 31 days with the daily and monthly limits. These rolling totals use completed usage records across your Studio accounts and exclude simulated jobs. Active reservations can also affect whether Studio accepts a new job.
 
-Open **Compute** or choose **Refresh (刷新)** to read the latest local usage records. The meters appear when a CU-per-minute rate (`GPU_UNIT_RATE`) and positive limits are configured. **Check balance** separately queries Google for the selected account.
+Open **Compute** or choose **Refresh (刷新)** to read the latest local usage records. **Check balance** separately queries Google for the selected account. The rolling 31-day window is independent of your Colab subscription renewal date.
+
+| What you see | What it means |
+| --- | --- |
+| An estimate and a limit | The meters compare recorded estimates with positive limits set by `GPU_DAILY_UNITS` and `GPU_MONTHLY_UNITS`. If you exceed a limit, the number beside the full meter includes the excess. |
+| A dash and a missing-rate message | `GPU_UNIT_RATE` is blank. Studio needs a CU-per-minute rate to estimate usage. The default setup leaves this blank and keeps real GPU execution disabled. |
+| A refresh warning | The displayed usage may be out of date. Use **Refresh** to try again. |
+| No 31-day row | Check the installed dashboard using the command below. |
 
 ## Update the Windows standalone app
 
 ### Credits dashboard
 
-The updater applies the credits dashboard and rolling budget meters to the existing v0.2.15 Windows package. Use a Git checkout with full history, Python 3.11+, and Node.js/npm. Run the compatibility check from the checkout.
+Pulling changes from GitHub leaves the installed Windows app unchanged. From a Git checkout with full history, use Python 3.11+ to check the v0.2.15 package, even while Studio is running.
 
 ```powershell
 py -3.11 scripts\update_standalone.py --check
 ```
 
-Stop Studio and run the updater. Pass `--install-dir` followed by the installation path if you installed Studio elsewhere.
+The check inspects the web files referenced by the installed page and the matching API code. It reports which dashboard features are missing, without building the app, reading your credentials, or contacting Google. A successful check can still report **Dashboard update available**.
+
+To apply the update, stop Studio and run the following command with Node.js and npm installed. For a custom installation, pass `--install-dir` followed by the same installation path to both commands.
 
 ```powershell
 py -3.11 scripts\update_standalone.py
 ```
 
-The script checks the original package's dependency lock and builds the dashboard from a tested Git commit in a temporary directory. It updates the backend and web files and saves the replaced files in the installation's `backups/` folder. Your settings, data, and bundled Python libraries stay in place. Restart Studio with `start.bat` after the update finishes.
+The script checks the original package's dependency lock and builds the dashboard from a tested Git commit in a temporary directory. It verifies the dashboard files before installing them and saves replaced files in the installation's `backups/` folder. Your settings, data, and bundled Python libraries stay in place.
+
+Run `--check` again to confirm that it detects the balance check and rolling CU estimates. Restart Studio with `start.bat` and open **Compute → Studio usage and budgets**.
 
 ### Bundled cryptography and Pillow
 
@@ -193,7 +204,15 @@ Keep `.env`, Google OAuth JSON, tokens, databases, runtime packages, model weigh
 
 Configure your GitHub noreply address as Git's `user.email` for this checkout. GitHub's email privacy setting controls the address used for commits and merges in the browser. [GitHub email preferences](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
 
-Run the relevant local checks and clean up temporary files before committing. Push the commit on a topic branch and open a pull request into protected `main`. With GitHub CLI signed in, run the sync helper from the tested topic branch. Replace `2` with your pull request number.
+Run the relevant [local checks](#local-verification), review the diff, and clean up temporary files before committing on a topic branch. From the clean checkout, check the outgoing commits before pushing to the public repository.
+
+```powershell
+py -3.11 scripts\sync_github.py --check
+```
+
+This command verifies the repository and configured Git email, fetches `origin/main`, and checks the author and committer addresses on every outgoing commit, including merge commits. If an address fails the GitHub noreply check, the script reports the commit and role without printing the address. Review any flagged commits before publishing. The check does not push, merge, or scan file contents.
+
+After the check passes, push the tested topic branch and open a pull request into protected `main`. With GitHub CLI signed in, run the sync helper from that same branch. Replace `2` with your pull request number.
 
 ```powershell
 py -3.11 scripts\sync_github.py 2

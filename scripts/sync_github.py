@@ -1,4 +1,4 @@
-"""Merge a tested pull request with GitHub noreply and fast-forward local main."""
+"""Check outgoing commits or merge a tested pull request and fast-forward local main."""
 
 import argparse
 import json
@@ -56,13 +56,35 @@ def read_pull(number):
     return json.loads(output("gh", "api", "--hostname", "github.com", f"repos/{REPO}/pulls/{number}"))
 
 
-def sync(number):
+def check_checkout():
     check_origin()
     check_clean()
     email = git("config", "--get", "user.email").lower()
     if not NOREPLY.fullmatch(email):
         raise ValueError("Configure your GitHub noreply address as Git user.email.")
+    return email
 
+
+def check_outgoing():
+    check_checkout()
+    fetch_main()
+    head = git("rev-parse", "HEAD")
+    # Use the original author and committer emails, including those on merge commits.
+    history = git("log", "--no-show-signature", "--format=%h%x00%ae%x00%ce", f"{ORIGIN_MAIN}..{head}")
+    if not history:
+        print("No outgoing commits relative to origin/main.")
+        return
+    commits = history.lower().splitlines()
+    for line in commits:
+        commit, author, committer = line.split("\0")
+        for role, address in (("author", author), ("committer", committer)):
+            if address != "noreply@github.com" and not NOREPLY.fullmatch(address):
+                raise ValueError(f"Commit {commit} needs a GitHub noreply address for its {role}.")
+    print(f"Verified GitHub noreply for all outgoing commits through {head[:12]} ({len(commits)} total).")
+
+
+def sync(number):
+    email = check_checkout()
     pull = read_pull(number)
     if pull["base"]["ref"] != "main":
         raise ValueError("Choose a pull request targeting main.")
@@ -97,11 +119,16 @@ def sync(number):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pull_request", type=int)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("pull_request", type=int, nargs="?", help="Tested pull request to merge or finish syncing.")
+    mode.add_argument("--check", action="store_true", help="Fetch main and check commit emails without pushing.")
     args = parser.parse_args()
-    if args.pull_request < 1:
+    if args.check:
+        check_outgoing()
+    elif args.pull_request < 1:
         parser.error("Enter a positive pull request number.")
-    sync(args.pull_request)
+    else:
+        sync(args.pull_request)
 
 
 if __name__ == "__main__":
