@@ -52,7 +52,7 @@ echo "[3/4] 正在安装 Python 依赖（使用 Termux 专用二进制轮子仓�
 # 1. psycopg is postgres driver, not needed for SQLite
 # 2. cryptography and pillow are already provided by Termux pkg
 # 3. argon2-cffi was legacy unused dependency
-grep -Ev '^(psycopg|cryptography==|pillow==|argon2)' requirements.lock > .requirements-termux.txt
+grep -Eiv '^(psycopg|cryptography==|pillow(==| @ )|argon2)' requirements.lock > .requirements-termux.txt
 
 # Use TUR PyPI index so pydantic-core and other native extensions download precompiled aarch64 wheels directly
 ./.venv/bin/pip install \

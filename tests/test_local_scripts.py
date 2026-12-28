@@ -31,6 +31,26 @@ def read_env(path):
 
 
 class SetupTests(unittest.TestCase):
+    def test_pillow_uses_static_codecs_without_changing_vcpkg(self):
+        with patch.dict(sys.modules, {"offline_helpers": offline_helpers}):
+            from scripts import setup_source
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prefix = root / "installed/x64-windows-static-md"
+        (prefix / "lib").mkdir(parents=True)
+        (prefix / "include").mkdir()
+        for name in ("lib/zs.lib", "include/zlib.h", "include/zconf.h", "lib/libsharpyuv.lib"):
+            (prefix / name).write_bytes(name.encode())
+        env = {"VCPKG_ROOT": str(root), "JPEG_ROOT": "custom", "_LINK_": "/nologo"}
+        setup_source.configure_pillow(env, root / "scratch")
+        self.assertEqual(env["JPEG_ROOT"], "custom")
+        self.assertEqual(env["WEBP_ROOT"], str(prefix))
+        self.assertEqual(env["_LINK_"], f'/nologo "{prefix / "lib/libsharpyuv.lib"}"')
+        staged = Path(env["ZLIB_ROOT"])
+        self.assertEqual((staged / "lib/z.lib").read_bytes(), b"lib/zs.lib")
+        self.assertEqual((staged / "include/zconf.h").read_bytes(), b"include/zconf.h")
+        self.assertFalse((prefix / "lib/z.lib").exists())
+
     def run_init(self, output, *args):
         return subprocess.run(
             [sys.executable, str(ROOT / "scripts/init_env.py"), "--output", str(output), *args],
