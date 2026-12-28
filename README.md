@@ -38,7 +38,7 @@ Open **Compute** or choose **Refresh (刷新)** to read the latest local usage r
 | An estimate and a limit | The meters compare recorded estimates with positive limits set by `GPU_DAILY_UNITS` and `GPU_MONTHLY_UNITS`. If you exceed a limit, the number beside the full meter includes the excess. |
 | A dash and a missing-rate message | `GPU_UNIT_RATE` is blank. Studio needs a CU-per-minute rate to estimate usage. The default setup leaves this blank and keeps real GPU execution disabled. |
 | A refresh warning | The displayed usage may be out of date. Use **Refresh** to try again. |
-| No 31-day row | Check the installed dashboard using the command below. |
+| No 31-day row | [Check the installed dashboard](#credits-dashboard) for an available update. |
 
 ## Update the Windows standalone app
 
@@ -50,17 +50,29 @@ Pulling changes from GitHub leaves the installed Windows app unchanged. From a G
 py -3.11 scripts\update_standalone.py --check
 ```
 
-The check inspects the web files referenced by the installed page and the matching API code. It reports which dashboard features are missing, without building the app, reading your credentials, or contacting Google. A successful check can still report **Dashboard update available**.
+The quick check inspects the web files and API code. **Dashboard update available** means that a feature or file is missing. If the check detects both features, you can [verify the installed dashboard](#verify-the-installed-dashboard) without rebuilding it.
 
-To apply the update, stop Studio and run the following command with Node.js and npm installed. For a custom installation, pass `--install-dir` followed by the same installation path to both commands.
+To apply the update, stop Studio and run the following command with Node.js and npm installed. For a custom installation, add `--install-dir` followed by the same installation path to each command.
 
 ```powershell
 py -3.11 scripts\update_standalone.py
 ```
 
-The script checks the original package's dependency lock and builds the dashboard from a tested Git commit in a temporary directory. It verifies the dashboard files before installing them and saves replaced files in the installation's `backups/` folder. Your settings, data, and bundled Python libraries stay in place.
+The updater checks the package's original dependency lock and builds the dashboard in a temporary directory. Before replacing existing files, it saves them in `backups/standalone-code-*.zip` and compares the archived contents with the originals. Use the [data backup launcher](#back-up-local-data) separately to save your database and local media.
 
-Run `--check` again to confirm that it detects the balance check and rolling CU estimates. Restart Studio with `start.bat` and open **Compute → Studio usage and budgets**.
+The updater then runs the offline verification below. If verification fails after files change, it restores the previous files and removes newly installed files. Check the reported recovery status before restarting. After a successful update, open Studio with `start.bat` and go to **Compute → Studio usage and budgets**.
+
+### Verify the installed dashboard
+
+Run this command from the checkout to repeat the verification at any time. Studio can stay closed. You only need Python 3.11+, the Git history, and the installed package.
+
+```powershell
+py -3.11 scripts\update_standalone.py --verify-dashboard
+```
+
+The check uses Studio's bundled Python to request the installed page, JavaScript, and stylesheets through an in-process test client. It verifies the 24-hour and 31-day totals before and after adding sample records. It also checks that a blank rate leaves the estimates unavailable and that simulated jobs and other users' records stay out of the totals.
+
+The test uses temporary credentials and an in-memory database. It leaves your settings and data unchanged, blocks external requests, and consumes no Colab credits. A failed check exits with a nonzero status. Running this command alone never applies an update.
 
 ### Bundled cryptography and Pillow
 
