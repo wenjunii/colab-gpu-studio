@@ -317,6 +317,53 @@ class RuntimeUpdateTests(unittest.TestCase):
             self.root, backup_dir, self.candidate.parent, self.packages, [original],
         )
 
+    def test_runtime_accepts_known_pillow_versions_and_rejects_other_builds(self):
+        def install(name, version):
+            entry = self.packages / f"{name}-{version}.dist-info"
+            entry.mkdir()
+            (entry / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n", encoding="utf-8")
+            return entry
+
+        install("cryptography", "50.0.2")
+        for version in ("11.3.0", "13.0.0", "13.1.0.dev0"):
+            entry = install("pillow", version)
+            self.assertEqual(self.updater.installed_versions(self.packages)["pillow"], version)
+            shutil.rmtree(entry)
+        install("pillow", "13.1.0")
+        with self.assertRaisesRegex(ValueError, "pillow"):
+            self.updater.installed_versions(self.packages)
+
+    def test_changed_pillow_wheel_is_rejected_before_pip_runs(self):
+        local = self.root / "unverified.whl"
+        local.write_bytes(b"different build with the same version")
+        versions = {"cryptography": "50.0.2", "pillow": "13.0.0"}
+        with patch.object(subprocess, "run") as run, patch.object(self.updater, "urlopen") as download:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                self.updater.build_candidate(self.candidate.parent, self.packages, versions, local)
+        run.assert_not_called()
+        download.assert_not_called()
+
+    def test_pillow_archive_and_extracted_wheel_must_both_match(self):
+        stage = self.candidate.parent
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as package:
+            package.writestr("pillow.whl", b"build")
+
+        def fetch(command, *, stdout, **kwargs):
+            self.assertEqual(command[-1], self.updater.PILLOW_ARTIFACT)
+            stdout.write(archive.getvalue())
+
+        with (
+            patch.object(shutil, "which", return_value="gh"),
+            patch.object(subprocess, "run", side_effect=fetch),
+            patch.object(self.updater, "PILLOW_ARCHIVE_SHA256", hashlib.sha256(archive.getvalue()).hexdigest()),
+        ):
+            with self.assertRaisesRegex(ValueError, "SHA-256 for pillow.whl"):
+                self.updater.stage_pillow(stage / "pillow.whl", None)
+            with self.assertRaisesRegex(ValueError, "SHA-256 for pillow-windows.zip"):
+                with patch.object(self.updater, "PILLOW_ARCHIVE_SHA256", "0" * 64):
+                    self.updater.stage_pillow(self.candidate / "pillow.whl", None)
+
     def test_failed_verification_restores_the_original_packages(self):
         with patch.object(self.updater, "probe_runtime", side_effect=RuntimeError("cannot import library")):
             with self.assertRaisesRegex(RuntimeError, "Previous Python packages restored"):
