@@ -76,7 +76,7 @@ The test uses temporary credentials and an in-memory database. It leaves your se
 
 ### Bundled cryptography and Pillow
 
-For the 64-bit Windows v0.2.15 package, the runtime updater installs **cryptography 50.0.2** and **Pillow 13.0.0**. That bundled Pillow version is affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9). The [source setup](#run-from-source) includes the upstream fix.
+For the 64-bit Windows v0.2.15 package, the runtime updater targets **cryptography 50.0.2** and **Pillow 13.1.0.dev0**. It upgrades Pillow 11.3.0 or 13.0.0 using a pinned [upstream Windows build](https://github.com/python-pillow/Pillow/actions/runs/52039858116) with the [ImageMath fix](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08). This development build is temporary until a patched stable wheel is available.
 
 To check the installed and target versions, run this command from a Git checkout with history using Python 3.11+ with pip.
 
@@ -84,13 +84,15 @@ To check the installed and target versions, run this command from a Git checkout
 py -3.11 scripts\update_standalone_runtime.py --check
 ```
 
-Close Studio before applying the upgrade. Add `--install-dir` followed by the path if you installed Studio elsewhere.
+Close Studio before applying the upgrade. The Pillow download requires [GitHub CLI](https://cli.github.com/) signed in to GitHub. Add `--install-dir` followed by the path if you installed Studio elsewhere.
 
 ```powershell
 py -3.11 scripts\update_standalone_runtime.py
 ```
 
-The updater verifies the wheel hashes and tests decryption and image handling with the bundled interpreter. It replaces `runtime/site-packages` while preserving your settings, account database, and data. If the installed libraries fail verification, the updater restores the prior package directory. After a successful update, open Studio with your usual shortcut.
+If the GitHub artifact expires, you can supply a saved copy of the exact wheel with `--pillow-wheel C:\path\to\pillow-13.1.0.dev0-cp312-cp312-win_amd64.whl`. The updater checks SHA-256 because different nightly builds reuse that filename. It rejects any other build.
+
+The updater stages only the required upgrades, verifies the patched ImageMath extension, and tests decryption and image handling with the bundled interpreter. It replaces `runtime/site-packages` while preserving your settings, account database, and data. If the installed libraries fail verification, the updater restores the prior package directory. After a successful update, open Studio with your usual shortcut.
 
 The verified `backups/python-site-packages-before-*.zip` contains the previous package directory. To roll back manually, close Studio, move the current `runtime/site-packages` aside, and extract the archive into `runtime/`. The package's original `requirements.lock` identifies its release. Use `--check` for the versions Studio loads.
 

@@ -26,17 +26,23 @@ from update_standalone import (
     update_lock,
 )
 
-# Use the lock from the verified runtime update, even after the source lock changes.
+# Use the verified PyPI lock for cryptography. Pillow's security fix is pre-release.
 RUNTIME_REVISION = "fa185a013869e0c6199a4003614580cc3914bb40"
+# python-pillow/Pillow run 52039858116, commit 83ce0fe3c6169cf12a3571c84960f2cf5129e8b0.
+PILLOW_ARTIFACT = "repos/python-pillow/Pillow/actions/artifacts/17949218733/zip"
+PILLOW_ARCHIVE_SHA256 = "2e418f94a1ad3d318da59e5171d531361164daf9dae1744c039ee7b15309abc0"
+PILLOW_WHEEL_SHA256 = "39788ff0c6ad00a1ea8a16461a3e75d8d3631fcf63124b18ebdf3e776da76bba"
+IMAGINGMATH_SHA256 = "ac24eedf32727a69474dd0b3429ad8fef103ea1c957f90de6966e013b4e5137b"
 SITE_PACKAGES = Path("runtime/site-packages")
 UPGRADES = {
-    # Package name: original version, updated version, import name, wheel tag.
-    "cryptography": ("45.0.7", "50.0.2", "cryptography", "cp311-abi3-win_amd64"),
-    "pillow": ("11.3.0", "13.0.0", "PIL", "cp312-cp312-win_amd64"),
+    # Package name: previous versions, updated version, import name, wheel tag.
+    "cryptography": (("45.0.7",), "50.0.2", "cryptography", "cp311-abi3-win_amd64"),
+    "pillow": (("11.3.0", "13.0.0"), "13.1.0.dev0", "PIL", "cp312-cp312-win_amd64"),
 }
 TARGETS = {name: upgrade[1] for name, upgrade in UPGRADES.items()}
 
 RUNTIME_PROBE = """
+import hashlib
 import io
 import json
 import sys
@@ -53,13 +59,18 @@ import cryptography
 import PIL
 from cryptography.fernet import Fernet
 from cryptography.hazmat.bindings import _rust
-from PIL import Image, _imaging
+from PIL import Image, _imaging, _imagingmath
 
-for module in (cffi, cryptography, PIL, _rust, _imaging):
+for module in (cffi, cryptography, PIL, _rust, _imaging, _imagingmath):
     assert Path(module.__file__).resolve().is_relative_to(packages), module.__name__
 assert int(cffi.__version__.split(".")[0]) >= 2, "This update requires CFFI 2 or newer."
 cffi.FFI()
 assert json.loads(sys.argv[2]) == {"cryptography": cryptography.__version__, "pillow": PIL.__version__}
+if PIL.__version__ == sys.argv[3]:
+    # Multiple nightly builds share a version number. Check the actual patched extension.
+    assert hashlib.sha256(Path(_imagingmath.__file__).read_bytes()).hexdigest() == sys.argv[4], (
+        "Unexpected Pillow ImageMath extension"
+    )
 
 challenge = sys.stdin.read()
 message = b"studio-runtime-update-test"
@@ -70,20 +81,22 @@ else:
     key = Fernet.generate_key()
     print(json.dumps([key.decode(), Fernet(key).encrypt(message).decode()]))
 
-buffer = io.BytesIO()
-Image.new("RGB", (32, 24), "blue").save(buffer, "WEBP")
-with Image.open(buffer) as image:
-    assert image.format == "WEBP" and image.size == (32, 24)
-    image.load()
+for fmt in ("JPEG", "PNG", "WEBP", "GIF"):
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 24), "blue").save(buffer, fmt)
+    with Image.open(buffer) as image:
+        assert image.format == fmt and image.size == (32, 24)
+        image.load()
 """
 
 
 def installed_versions(packages):
     versions = {}
-    for name, (original, target, _, _) in UPGRADES.items():
+    for name, (previous, target, _, _) in UPGRADES.items():
         dists = list(metadata.distributions(name=name, path=[str(packages)]))
-        if len(dists) != 1 or dists[0].version not in (original, target):
-            raise ValueError(f"Expected one {name} installation at version {original} or {target}.")
+        allowed = (*previous, target)
+        if len(dists) != 1 or dists[0].version not in allowed:
+            raise ValueError(f"Expected one {name} installation with one of these versions: {', '.join(allowed)}")
         versions[name] = dists[0].version
     return versions
 
@@ -91,7 +104,8 @@ def installed_versions(packages):
 def probe_runtime(root, packages, versions, challenge=""):
     python = install_path(root, "runtime/python/python.exe")
     result = subprocess.run(
-        [str(python), "-B", "-I", "-X", "utf8", "-c", RUNTIME_PROBE, str(packages), json.dumps(versions)],
+        [str(python), "-B", "-I", "-X", "utf8", "-c", RUNTIME_PROBE, str(packages), json.dumps(versions),
+         TARGETS["pillow"], IMAGINGMATH_SHA256],
         cwd=packages, input=challenge, capture_output=True, encoding="utf-8", timeout=30,
     )
     if result.returncode:
@@ -120,11 +134,43 @@ def package_entries(versions):
     }
 
 
-def download_wheels(stage):
-    lock = tomllib.loads(git_read("show", f"{RUNTIME_REVISION}:uv.lock").decode("utf-8"))
+def verify_sha256(path, expected):
+    with path.open("rb") as handle:
+        if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
+            raise ValueError(f"Unexpected SHA-256 for {path.name}.")
+
+
+def stage_pillow(path, local_wheel):
+    if local_wheel is not None:
+        shutil.copyfile(local_wheel, path)
+    else:
+        gh = shutil.which("gh")
+        if not gh:
+            raise ValueError("Install and sign in to GitHub CLI or supply the pinned --pillow-wheel.")
+        archive = path.with_name("pillow-windows.zip")
+        print("Downloading the pinned Windows build from python-pillow/Pillow.", flush=True)
+        with archive.open("xb") as output:
+            subprocess.run(
+                [gh, "api", "--hostname", "github.com", PILLOW_ARTIFACT],
+                stdout=output, check=True, timeout=180,
+            )
+        verify_sha256(archive, PILLOW_ARCHIVE_SHA256)
+        with ZipFile(archive) as package, package.open(path.name) as wheel, path.open("xb") as output:
+            shutil.copyfileobj(wheel, output)
+    verify_sha256(path, PILLOW_WHEEL_SHA256)
+
+
+def download_wheels(stage, updates, pillow_wheel=None):
     wheels = []
-    for name, (_, version, _, tag) in UPGRADES.items():
+    for name, version in updates.items():
+        tag = UPGRADES[name][3]
         filename = f"{name}-{version}-{tag}.whl"
+        path = stage / filename
+        if name == "pillow":
+            stage_pillow(path, pillow_wheel)
+            wheels.append(str(path))
+            continue
+        lock = tomllib.loads(git_read("show", f"{RUNTIME_REVISION}:uv.lock").decode("utf-8"))
         matches = [
             wheel for package in lock["package"]
             if package["name"] == name and package["version"] == version
@@ -136,20 +182,17 @@ def download_wheels(stage):
         location = urlsplit(wheel["url"])
         if location.scheme != "https" or location.hostname != "files.pythonhosted.org":
             raise ValueError(f"Unexpected wheel download URL for {filename}.")
-        path = stage / filename
         print(f"Downloading {name} {version}.", flush=True)
         with urlopen(wheel["url"], timeout=45) as response, path.open("xb") as handle:
             shutil.copyfileobj(response, handle)
-        with path.open("rb") as handle:
-            digest = hashlib.file_digest(handle, "sha256").hexdigest()
-        if "sha256:" + digest != wheel["hash"]:
-            raise ValueError(f"Wheel hash differs from the verified lock: {filename}")
+        verify_sha256(path, wheel["hash"].removeprefix("sha256:"))
         wheels.append(str(path))
     return wheels
 
 
-def build_candidate(stage, packages, previous_versions):
-    wheels = download_wheels(stage)
+def build_candidate(stage, packages, previous_versions, pillow_wheel=None):
+    updates = {name: version for name, version in TARGETS.items() if previous_versions[name] != version}
+    wheels = download_wheels(stage, updates, pillow_wheel)
     built = stage / "updated-wheels"
     subprocess.run(
         [sys.executable, "-B", "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--no-index",
@@ -158,11 +201,11 @@ def build_candidate(stage, packages, previous_versions):
          *wheels],
         cwd=stage, env={**os.environ, "TEMP": str(stage), "TMP": str(stage), "TMPDIR": str(stage)}, check=True,
     )
-    if {path.name.lower() for path in built.iterdir()} != package_entries(TARGETS):
+    if {path.name.lower() for path in built.iterdir()} != package_entries(updates):
         raise ValueError("The updated wheels have an unexpected package layout.")
     list(package_files(built))
 
-    previous_entries = package_entries(previous_versions)
+    previous_entries = package_entries({name: previous_versions[name] for name in updates})
     candidate = stage / "site-packages"
     shutil.copytree(
         packages, candidate,
@@ -222,6 +265,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
     parser.add_argument("--check", action="store_true", help="Report installed and target versions without updating.")
+    parser.add_argument("--pillow-wheel", type=Path, help="Use a local copy of the exact verified Pillow wheel.")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
@@ -249,7 +293,7 @@ def main():
         runtime = install_path(root, "runtime")
         with tempfile.TemporaryDirectory(prefix="studio-runtime-update-", dir=runtime) as directory:
             stage = Path(directory)
-            candidate = build_candidate(stage, packages, versions)
+            candidate = build_candidate(stage, packages, versions, args.pillow_wheel)
             probe_runtime(root, candidate, TARGETS, challenge)
             backup = save_runtime_backup(root, backup_dir, stage, packages, files)
             if studio_running(root):
