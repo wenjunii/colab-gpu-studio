@@ -517,10 +517,10 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
                 b'<script type="module" src="/assets/index-active.js"></script>'
                 b'<link rel="stylesheet" href="/assets/index-active.css">'
             ),
-            "web/dist/assets/index-active.js": b"/api/gpu/compute/credits? monthly_estimated_units",
+            "web/dist/assets/index-active.js": b"/api/gpu/compute/credits? daily_estimated_units monthly_estimated_units",
             "web/dist/assets/index-active.css": b"body {}",
             "api/app/compute_routes.py": b'@router.get("/compute/credits")',
-            "api/app/main.py": b"monthly_estimated_units",
+            "api/app/main.py": b"daily_estimated_units monthly_estimated_units",
         }
         for name, contents in files.items():
             path = self.root / name
@@ -547,7 +547,7 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
         script = "web/dist/assets/index-active.js"
         (self.root / "web/dist/assets/index-unused.js").write_bytes(files[script])
         for name, content, expected in (
-            (script, b"/api/gpu/compute/credits?", "rolling CU estimates"),
+            (script, b"/api/gpu/compute/credits? monthly_estimated_units", "rolling CU estimates"),
             ("api/app/main.py", b"daily_estimated_units", "rolling CU estimates"),
             ("api/app/compute_routes.py", b"", "Colab balance check"),
             ("web/dist/assets/index-active.css", b"", "Missing or empty"),
@@ -557,6 +557,67 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
                 with self.assertRaisesRegex(self.updater.DashboardUpdateNeeded, expected):
                     self.updater.dashboard_files(self.root)
                 (self.root / name).write_bytes(files[name])
+
+    def test_verify_dashboard_runs_an_isolated_check_without_updating(self):
+        self.create_dashboard()
+        private = {"STUDIO_PASSWORD": "private", "DATABASE_URL": "private", "GOOGLE_APPLICATION_CREDENTIALS": "private"}
+        with (
+            patch.dict(os.environ, private),
+            patch.object(sys, "argv", ["update_standalone.py", "--verify-dashboard", "--install-dir", str(self.root)]),
+            patch.object(self.updater, "check_installation"),
+            patch.object(self.updater, "build_update") as build,
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "DASHBOARD_OK\n", "")) as run,
+        ):
+            self.updater.main()
+        build.assert_not_called()
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        options = run.call_args.kwargs
+        self.assertEqual(Path(command[0]), self.root / "runtime/python/python.exe")
+        self.assertIn("-I", command)
+        self.assertIn("-B", command)
+        self.assertTrue(private.keys().isdisjoint(options["env"]))
+        self.assertEqual(options["env"]["STUDIO_OFFLINE_TEST"], "1")
+        self.assertEqual(options["env"]["GPU_REAL_ENABLED"], "0")
+        self.assertFalse(Path(options["cwd"]).exists())
+        self.assertFalse((self.root / "backups").exists())
+
+    def test_failed_dashboard_verification_restores_old_page_and_removes_new_assets(self):
+        previous = self.create_dashboard()
+        index = self.updater.WEB_INDEX
+        script = "web/dist/assets/index-active.js"
+        new_script = "web/dist/assets/index-new.js"
+        stage = self.workspace / "stage"
+        (stage / "web/dist/assets").mkdir(parents=True)
+        (stage / index).write_bytes(previous[index].replace(b"index-active.js", b"index-new.js"))
+        (stage / new_script).write_bytes(previous[script])
+        with (
+            patch.object(self.updater, "studio_running", return_value=False),
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "bad CU totals")) as run,
+            self.assertRaisesRegex(RuntimeError, "bad CU totals.*Previous files were restored"),
+        ):
+            self.updater.apply_update(self.root, stage, [new_script, index])
+        self.assertIn(new_script, run.call_args.args[0])
+        self.assertFalse((self.root / new_script).exists())
+        self.assertEqual({name: (self.root / name).read_bytes() for name in previous}, previous)
+        archive, = (self.root / "backups").glob("standalone-code-*.zip")
+        with ZipFile(archive) as backup_zip:
+            self.assertEqual(backup_zip.read(index), previous[index])
+
+    def test_bad_rollback_archive_stops_before_replacing_files(self):
+        backups = self.root / "backups"
+        backups.mkdir()
+        launcher = self.root / "backup.bat"
+        launcher.write_bytes(b"old launcher")
+        with (
+            patch.object(ZipFile, "read", return_value=b"wrong launcher"),
+            patch.object(self.updater, "replace_file") as replace,
+            self.assertRaisesRegex(RuntimeError, "rollback archive differs"),
+        ):
+            self.updater.replace_update(self.root, ROOT, ["backup.bat"], backups)
+        replace.assert_not_called()
+        self.assertEqual(launcher.read_bytes(), b"old launcher")
+        self.assertEqual(list(backups.iterdir()), [])
 
     def create_bundled_python(self):
         runtime = self.root / "runtime"

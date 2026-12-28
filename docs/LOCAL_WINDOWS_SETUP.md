@@ -12,6 +12,12 @@ py -3.11 scripts\update_standalone_runtime.py --check
 
 The first check reports whether the dashboard files include the Colab balance check and rolling CU estimates. A compatible installation can still need an update. Follow the [Windows update instructions](../README.md#update-the-windows-standalone-app) to apply each update separately.
 
+The dashboard updater verifies the installed web files and rolling totals automatically. To [repeat that check offline](../README.md#verify-the-installed-dashboard), run the following command from the checkout. It uses sample records and works with a blank `GPU_UNIT_RATE` in the installed app.
+
+```powershell
+py -3.11 scripts\update_standalone.py --verify-dashboard
+```
+
 The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
 
 ## Google Drive and Colab

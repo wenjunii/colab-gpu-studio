@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from offline_helpers import ROOT, npm_executable
 
@@ -110,11 +110,33 @@ def dashboard_files(root):
     missing = []
     if b"/api/gpu/compute/credits?" not in bundle or b"/compute/credits" not in routes:
         missing.append("Colab balance check")
-    if b"monthly_estimated_units" not in bundle or b"monthly_estimated_units" not in backend:
+    fields = (b"daily_estimated_units", b"monthly_estimated_units")
+    if any(field not in bundle or field not in backend for field in fields):
         missing.append("rolling CU estimates")
     if missing:
         raise DashboardUpdateNeeded(f"Missing dashboard support for {', '.join(missing)}.")
     return (*BACKEND_FILES, *assets, WEB_INDEX)
+
+
+def verify_dashboard(root):
+    """Run the installed API in isolation with the package's own interpreter."""
+    files = dashboard_files(root)
+    python = install_path(root, "runtime/python/python.exe")
+    packages = install_path(root, "runtime/site-packages")
+    pages = [name for name in files if name.startswith("web/dist/")]
+    with tempfile.TemporaryDirectory(prefix="studio-dashboard-check-") as scratch:
+        # Do not pass the user's Studio configuration or Google credentials to the test process.
+        env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH"}}
+        env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch, STUDIO_OFFLINE_TEST="1", GPU_REAL_ENABLED="0")
+        result = subprocess.run(
+            [str(python), "-I", "-B", "-X", "utf8", str(ROOT / "scripts/standalone_dashboard_check.py"),
+             str(root), str(packages), *pages],
+            cwd=scratch, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60,
+        )
+    if result.returncode or result.stdout.strip() != "DASHBOARD_OK":
+        detail = result.stderr.strip().splitlines()[-1:] or ["No successful result."]
+        raise RuntimeError(f"Offline dashboard verification failed. {detail[0]}")
+    print("Verified installed web files, missing-rate behavior, and rolling 24-hour and 31-day CU estimates offline.")
 
 
 def build_update(stage, revision):
@@ -175,7 +197,7 @@ def apply_update(root, stage, relatives):
     with update_lock(root) as backup_dir:
         if studio_running(root):
             raise ValueError("Studio started during the build. Stop it and run the update again.")
-        if replace_update(root, stage, relatives, backup_dir):
+        if replace_update(root, stage, relatives, backup_dir, verify=verify_dashboard):
             print(f"Start Studio with {root / 'start.bat'}.")
         else:
             print("The installed credits update is already current.")
@@ -192,19 +214,34 @@ def changed_files(root, source, relatives):
     return changes
 
 
-def replace_update(root, stage, relatives, backup_dir):
+def save_code_backup(backup_dir, originals):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    backup_path = backup_dir / f"standalone-code-{stamp}-{uuid4().hex[:8]}.zip"
+    with tempfile.TemporaryDirectory(dir=backup_dir, prefix=".studio-rollback-") as directory:
+        staged = Path(directory) / backup_path.name
+        with ZipFile(staged, "x", compression=ZIP_DEFLATED) as backup:
+            for name, previous in originals.items():
+                backup.writestr(name, previous)
+        with ZipFile(staged) as backup:
+            if backup.namelist() != list(originals) or any(
+                backup.read(name) != previous for name, previous in originals.items()
+            ):
+                raise RuntimeError("The rollback archive differs from the original files. No update was applied.")
+        staged.rename(backup_path)
+    return backup_path
+
+
+def replace_update(root, stage, relatives, backup_dir, *, verify=None):
     changes = changed_files(root, stage, relatives)
     if not changes:
+        if verify is not None:
+            verify(root)
         return False
 
     originals = {name: previous for name, (previous, _) in changes.items() if previous is not None}
     backup_notice = ""
     if originals:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        backup_path = backup_dir / f"standalone-code-{stamp}-{uuid4().hex[:8]}.zip"
-        with ZipFile(backup_path, "x", compression=ZIP_DEFLATED) as backup:
-            for name, previous in originals.items():
-                backup.writestr(name, previous)
+        backup_path = save_code_backup(backup_dir, originals)
         backup_notice = f" Rollback copy: {backup_path}"
 
     replaced = []
@@ -216,7 +253,9 @@ def replace_update(root, stage, relatives, backup_dir):
             replace_file(path, updated)
             if path.read_bytes() != updated:
                 raise OSError(f"Installed file could not be verified: {name}")
-    except (OSError, ValueError, KeyboardInterrupt) as exc:
+        if verify is not None:
+            verify(root)
+    except (Exception, KeyboardInterrupt) as exc:
         failed = []
         for name in reversed(replaced):
             try:
@@ -232,7 +271,7 @@ def replace_update(root, stage, relatives, backup_dir):
             except (OSError, ValueError):
                 failed.append(name)
         result = f"Failed to restore {', '.join(failed)}." if failed else "Previous files were restored."
-        raise RuntimeError(result + backup_notice) from exc
+        raise RuntimeError(f"{exc} {result}{backup_notice}") from exc
 
     print(f"Updated {len(changes)} installed files.{backup_notice}")
     return True
@@ -298,11 +337,17 @@ def main():
     parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
     parser.add_argument("--backup-tools", action="store_true", help="Update the backup launcher and recovery tools.")
     parser.add_argument("--check", action="store_true", help="Inspect installed features without building or updating.")
+    parser.add_argument("--verify-dashboard", action="store_true", help="Test the installed CU dashboard offline.")
     args = parser.parse_args()
+    if args.verify_dashboard and (args.check or args.backup_tools):
+        parser.error("Use --verify-dashboard separately from --check and --backup-tools.")
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
     root = args.install_dir.resolve(strict=True)
     check_installation(root)
+    if args.verify_dashboard:
+        verify_dashboard(root)
+        return
     if args.backup_tools:
         update_backup_tools(root, args.check)
         return
@@ -328,5 +373,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, BadZipFile, subprocess.SubprocessError) as exc:
         raise SystemExit(f"Studio update stopped: {exc}") from exc
