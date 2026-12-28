@@ -23,7 +23,7 @@ from offline_helpers import ROOT, npm_executable
 VERSION = "0.2.15"
 # Always identify the package by its original dependency lock, even after a dashboard update.
 PACKAGE_REVISION = "c80eaac75a61896e0003784b0d80e0a1ae180745"
-CREDITS_REVISION = "9207b36623ee8f555e9bf4f534f445bb49563171"
+CREDITS_REVISION = "f740d3a5d0852b64fa342a932b377b9c83bb7bab"
 BACKEND_FILES = (
     "api/app/main.py",
     "api/app/compute_routes.py",

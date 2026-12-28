@@ -43,7 +43,7 @@ markupsafe==3.0.4
     # via mako
 opentelemetry-api==1.45.2
     # via fastapi
-pillow==13.0.0
+pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz
     # via colab-gpu-studio
 psycopg==3.3.7
     # via colab-gpu-studio

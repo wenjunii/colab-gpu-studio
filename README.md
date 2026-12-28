@@ -76,7 +76,9 @@ The test uses temporary credentials and an in-memory database. It leaves your se
 
 ### Bundled cryptography and Pillow
 
-For the 64-bit Windows v0.2.15 package, the runtime updater installs **cryptography 50.0.2** and **Pillow 13.0.0**. Run it from a Git checkout with history using Python 3.11+ with pip. To report the installed and target versions, run the check.
+For the 64-bit Windows v0.2.15 package, the runtime updater installs **cryptography 50.0.2** and **Pillow 13.0.0**. That bundled Pillow version is affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9). The [source setup](#run-from-source) includes the upstream fix.
+
+To check the installed and target versions, run this command from a Git checkout with history using Python 3.11+ with pip.
 
 ```powershell
 py -3.11 scripts\update_standalone_runtime.py --check
@@ -112,10 +114,25 @@ The updater uses the bundled Python to recover a sample database and media file 
 
 Requires 64-bit Python 3.11+ on Windows, Node.js/npm, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). The setup script installs from `uv.lock` and `web/package-lock.json` and builds the frontend. It discards download caches and keeps `.venv`, `web/node_modules`, and `web/dist` for source development. Docker builds also use `uv.lock`. The standalone package has its own bundled runtime.
 
+Source and Docker builds temporarily use **Pillow 13.1.0.dev0** from the [upstream fix for GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08). The lockfile records the exact commit archive and its SHA-256 checksum. Use the locked setup below until a patched PyPI release replaces this pin. The Windows standalone updater and Termux use their own Pillow packages.
+
+On Windows x64, install Visual Studio Build Tools with C++ and the Windows SDK. With [vcpkg](https://github.com/microsoft/vcpkg) bootstrapped in a short path, build the static libraries once. The setup script uses `VCPKG_ROOT` to find them, so keep it set in your PowerShell session.
+
+```powershell
+$env:VCPKG_ROOT = 'C:\vcpkg'  # Adjust to your vcpkg directory.
+& "$env:VCPKG_ROOT\vcpkg.exe" install zlib libjpeg-turbo 'libwebp[libwebpmux]' --triplet x64-windows-static-md
+```
+
+On Debian or Ubuntu, install `build-essential`, the development headers for your Python version, `libjpeg-dev`, `zlib1g-dev`, and `libwebp-dev`. The Dockerfile handles these dependencies automatically.
+
+Then run the source setup.
+
 ```powershell
 py -3.11 scripts\setup_source.py
 .\.venv\Scripts\python.exe scripts/init_env.py
 ```
+
+On Linux, run `python3 scripts/setup_source.py` followed by `.venv/bin/python scripts/init_env.py`.
 
 The generated `.env` uses `http://127.0.0.1:8788`, `GPU_STORAGE=drive`, `GPU_MODEL_CACHE=drive`, and `GPU_REAL_ENABLED=0`. The initialization script generates private passwords and encryption keys and refuses to overwrite existing configuration. Read the login password from `STUDIO_PASSWORD` in that file. Then start the local app:
 
