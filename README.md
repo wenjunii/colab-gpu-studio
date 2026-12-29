@@ -92,7 +92,11 @@ py -3.11 scripts\update_standalone_runtime.py
 
 If the GitHub artifact expires, you can supply a saved copy of the exact wheel with `--pillow-wheel C:\path\to\pillow-13.1.0.dev0-cp312-cp312-win_amd64.whl`. The updater checks SHA-256 because different nightly builds reuse that filename. It rejects any other build.
 
-The updater stages only the required upgrades, verifies the patched ImageMath extension, and tests decryption and image handling with the bundled interpreter. It replaces `runtime/site-packages` while preserving your settings, account database, and data. If the installed libraries fail verification, the updater restores the prior package directory. After a successful update, open Studio with your usual shortcut.
+The updater stages only the required upgrades. For a Pillow-only update, for example, it checks that cryptography and every other unchanged package have exactly the same files and SHA-256 hashes as before. It also compares the rollback ZIP with the original `runtime/site-packages` file list and hashes. Both checks must pass before it replaces the package directory.
+
+Studio's bundled Python verifies the patched ImageMath extension, tests decryption, and reads and writes JPEG, PNG, WebP, and GIF images. If these tests fail after the swap, the updater restores the previous package directory. Settings, the account database, and user data stay outside the update.
+
+After the update, repeat `--check` to confirm that each installed version matches its target. You can also test the [installed dashboard](#update-the-windows-standalone-app) offline with `py -3.11 scripts\update_standalone.py --verify-dashboard`. Neither check downloads packages or starts a Colab runtime.
 
 The verified `backups/python-site-packages-before-*.zip` contains the previous package directory. To roll back manually, close Studio, move the current `runtime/site-packages` aside, and extract the archive into `runtime/`. The package's original `requirements.lock` identifies its release. Use `--check` for the versions Studio loads.
 
@@ -249,7 +253,9 @@ After the check passes, push the tested topic branch and open a pull request int
 py -3.11 scripts\sync_github.py 2
 ```
 
-The helper matches the pull request head to the checked-out commit, merges with your noreply address, and verifies the merge before fast-forwarding local `main`. You can run it again for the same pull request if the local sync is interrupted. GitHub Actions is disabled. Generated validation reports and screenshots are ignored by Git.
+Before merging, the helper matches the pull request head to the checked-out commit, fetches `origin/main`, and repeats the outgoing email check on that exact commit range. A flagged address stops the merge. Keep using `--check` before pushing because commits on a public topic branch are already visible.
+
+The helper merges with your noreply address and verifies the merge before fast-forwarding local `main`. You can run it again for the same pull request if the local sync is interrupted. GitHub Actions is disabled. Generated validation reports and screenshots are ignored by Git.
 
 After updating `uv.lock`, regenerate `requirements.lock` for the Termux setup.
 

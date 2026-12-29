@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from update_standalone import (
     check_installation,
@@ -134,6 +134,32 @@ def package_entries(versions):
     }
 
 
+def package_manifest(directory, exclude=()):
+    """Hash regular files by relative path, excluding only specified top-level packages."""
+    manifest = {}
+    for path in package_files(directory):
+        relative = path.relative_to(directory)
+        if relative.parts[0].lower() not in exclude:
+            with path.open("rb") as handle:
+                manifest[relative.as_posix()] = hashlib.file_digest(handle, "sha256").digest()
+    return manifest
+
+
+def pending_upgrades(versions):
+    updates = {name: target for name, target in TARGETS.items() if versions[name] != target}
+    return updates, package_entries({name: versions[name] for name in updates})
+
+
+def verify_preserved_packages(candidate, original, versions):
+    updates, previous_entries = pending_upgrades(versions)
+    expected = {
+        path: digest for path, digest in original.items() if path.partition("/")[0].lower() not in previous_entries
+    }
+    if package_manifest(candidate, exclude=package_entries(updates)) != expected:
+        raise RuntimeError("The staged update changed files outside the selected packages.")
+    print(f"Verified {len(expected)} unchanged runtime files.")
+
+
 def verify_sha256(path, expected):
     with path.open("rb") as handle:
         if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
@@ -191,7 +217,7 @@ def download_wheels(stage, updates, pillow_wheel=None):
 
 
 def build_candidate(stage, packages, previous_versions, pillow_wheel=None):
-    updates = {name: version for name, version in TARGETS.items() if previous_versions[name] != version}
+    updates, previous_entries = pending_upgrades(previous_versions)
     wheels = download_wheels(stage, updates, pillow_wheel)
     built = stage / "updated-wheels"
     subprocess.run(
@@ -205,7 +231,6 @@ def build_candidate(stage, packages, previous_versions, pillow_wheel=None):
         raise ValueError("The updated wheels have an unexpected package layout.")
     list(package_files(built))
 
-    previous_entries = package_entries({name: previous_versions[name] for name in updates})
     candidate = stage / "site-packages"
     shutil.copytree(
         packages, candidate,
@@ -216,17 +241,22 @@ def build_candidate(stage, packages, previous_versions, pillow_wheel=None):
     return candidate
 
 
-def save_runtime_backup(root, backup_dir, stage, packages, files):
+def save_runtime_backup(root, backup_dir, stage, packages, original):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     name = f"python-site-packages-before-{stamp}-{uuid4().hex[:8]}.zip"
     target = install_path(root, (backup_dir / name).relative_to(root))
     staged = stage / name
     with ZipFile(staged, "x", compression=ZIP_DEFLATED) as archive:
-        for path in files:
+        for path in package_files(packages):
             archive.write(path, "site-packages/" + path.relative_to(packages).as_posix())
     with ZipFile(staged) as archive:
-        if archive.testzip() is not None:
-            raise RuntimeError("The runtime backup failed verification.")
+        names = archive.namelist()
+        if len(names) != len(original) or set(names) != {"site-packages/" + path for path in original}:
+            raise RuntimeError("The runtime backup file list differs from the original installation.")
+        for relative, digest in original.items():
+            with archive.open("site-packages/" + relative) as handle:
+                if hashlib.file_digest(handle, "sha256").digest() != digest:
+                    raise RuntimeError("The runtime backup contents differ from the original installation.")
     staged.rename(target)
     return target
 
@@ -289,13 +319,15 @@ def main():
     with update_lock(root) as backup_dir:
         if installed_versions(packages) != versions:
             raise RuntimeError("The installed packages changed. Run the updater again.")
-        files = list(package_files(packages))
+        original = package_manifest(packages)
         runtime = install_path(root, "runtime")
         with tempfile.TemporaryDirectory(prefix="studio-runtime-update-", dir=runtime) as directory:
             stage = Path(directory)
             candidate = build_candidate(stage, packages, versions, args.pillow_wheel)
+            verify_preserved_packages(candidate, original, versions)
             probe_runtime(root, candidate, TARGETS, challenge)
-            backup = save_runtime_backup(root, backup_dir, stage, packages, files)
+            backup = save_runtime_backup(root, backup_dir, stage, packages, original)
+            print(f"Verified all {len(original)} files in the runtime rollback archive.")
             if studio_running(root):
                 raise ValueError("Studio started during staging. Stop it and run the updater again.")
             replace_packages(root, candidate, backup, challenge)
@@ -306,5 +338,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, BadZipFile) as exc:
         raise SystemExit(f"Studio runtime update stopped: {exc}") from exc

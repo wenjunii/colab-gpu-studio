@@ -313,9 +313,48 @@ class RuntimeUpdateTests(unittest.TestCase):
         (self.candidate / "replacement-package.txt").write_text("replacement", encoding="utf-8")
         backup_dir = self.root / "backups"
         backup_dir.mkdir()
-        self.backup = self.updater.save_runtime_backup(
-            self.root, backup_dir, self.candidate.parent, self.packages, [original],
+        self.original = self.updater.package_manifest(self.packages)
+        self.backup = self.save_backup()
+
+    def save_backup(self):
+        return self.updater.save_runtime_backup(
+            self.root, self.root / "backups", self.candidate.parent, self.packages, self.original,
         )
+
+    def test_runtime_backup_rejects_changed_contents_before_publishing(self):
+        (self.packages / "original-package.txt").write_text("modified", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "backup contents differ"):
+            self.save_backup()
+        self.assertEqual(list(self.backup.parent.iterdir()), [self.backup])
+
+    def test_runtime_backup_rejects_changed_file_list(self):
+        (self.packages / "extra.txt").write_text("new", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "backup file list"):
+            self.save_backup()
+        self.assertEqual(list(self.backup.parent.iterdir()), [self.backup])
+
+    def test_pillow_upgrade_requires_exact_copy_of_other_packages(self):
+        versions = {"cryptography": "50.0.2", "pillow": "13.0.0"}
+        original = self.root / "original"
+        staged = self.root / "updated"
+        for directory, version in ((original, "13.0.0"), (staged, "13.1.0.dev0")):
+            for name in ("PIL", f"pillow-{version}.dist-info", "cryptography"):
+                (directory / name).mkdir(parents=True)
+                (directory / name / "file").write_text("keep" if name == "cryptography" else version)
+        manifest = self.updater.package_manifest(original)
+        self.updater.verify_preserved_packages(staged, manifest, versions)
+        other = staged / "cryptography/file"
+        for change in ("modified", "missing", "extra"):
+            with self.subTest(change=change):
+                if change == "modified":
+                    other.write_text("edit")
+                elif change == "missing":
+                    other.unlink()
+                else:
+                    other.write_text("keep")
+                    (staged / "extra.txt").write_text("new")
+                with self.assertRaisesRegex(RuntimeError, "outside the selected packages"):
+                    self.updater.verify_preserved_packages(staged, manifest, versions)
 
     def test_runtime_accepts_known_pillow_versions_and_rejects_other_builds(self):
         def install(name, version):
@@ -468,6 +507,15 @@ class GitHubSyncTests(unittest.TestCase):
             "--author-email", self.email, "--match-head-commit", self.head,
         ), self.commands)
         self.assertIn(("git", "merge", "--ff-only", self.sync.ORIGIN_MAIN), self.commands)
+
+    def test_merge_rechecks_outgoing_history_and_hides_private_address(self):
+        private = "personal@example.com"
+        self.history = f"aaaaaaa\0{self.email}\0{self.email}\nbbbbbbb\0{private}\0{self.email}"
+        with self.assertRaisesRegex(ValueError, "bbbbbbb.*author") as error:
+            self.sync.sync(2)
+        self.assertNotIn(private, str(error.exception) + self.output.getvalue())
+        self.assertFalse(any(cmd[:3] == ("gh", "pr", "merge") for cmd in self.commands))
+        self.assertFalse(any(cmd[:2] == ("git", "switch") for cmd in self.commands))
 
     def test_changed_head_stops_before_merge(self):
         self.head = "c" * 40
