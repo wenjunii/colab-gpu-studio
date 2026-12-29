@@ -23,7 +23,7 @@ from offline_helpers import ROOT, npm_executable
 VERSION = "0.2.15"
 # Always identify the package by its original dependency lock, even after a dashboard update.
 PACKAGE_REVISION = "c80eaac75a61896e0003784b0d80e0a1ae180745"
-CREDITS_REVISION = "f740d3a5d0852b64fa342a932b377b9c83bb7bab"
+CREDITS_REVISION = "2d5b8fff26f684c12421bd81b589442c699e7cfa"
 BACKEND_FILES = (
     "api/app/main.py",
     "api/app/compute_routes.py",
@@ -89,7 +89,7 @@ def studio_running(root):
     )
 
 
-def dashboard_files(root):
+def dashboard_files(root, *, require_planner=True):
     """Inspect only the bundles referenced by the active page and their API support."""
     html = install_path(root, WEB_INDEX).read_text(encoding="utf-8")
     assets = sorted({
@@ -113,14 +113,16 @@ def dashboard_files(root):
     fields = (b"daily_estimated_units", b"monthly_estimated_units")
     if any(field not in bundle or field not in backend for field in fields):
         missing.append("rolling CU estimates")
+    if require_planner and b"cu-planner" not in bundle:
+        missing.append("CU calculator")
     if missing:
         raise DashboardUpdateNeeded(f"Missing dashboard support for {', '.join(missing)}.")
     return (*BACKEND_FILES, *assets, WEB_INDEX)
 
 
-def verify_dashboard(root):
+def verify_dashboard(root, *, require_planner=True):
     """Run the installed API in isolation with the package's own interpreter."""
-    files = dashboard_files(root)
+    files = dashboard_files(root, require_planner=require_planner)
     python = install_path(root, "runtime/python/python.exe")
     packages = install_path(root, "runtime/site-packages")
     pages = [name for name in files if name.startswith("web/dist/")]
@@ -346,7 +348,8 @@ def main():
     root = args.install_dir.resolve(strict=True)
     check_installation(root)
     if args.verify_dashboard:
-        verify_dashboard(root)
+        # Older rolling dashboards can still run the API checks before updating.
+        verify_dashboard(root, require_planner=False)
         return
     if args.backup_tools:
         update_backup_tools(root, args.check)
@@ -359,7 +362,7 @@ def main():
         except DashboardUpdateNeeded as exc:
             print(f"Dashboard update available. {exc}")
         else:
-            print("Detected the Colab balance check and rolling CU estimates.")
+            print("Detected the Colab balance check, rolling CU estimates and CU calculator.")
         return
     if active:
         raise ValueError("Stop the Studio launcher and its workers before updating.")
