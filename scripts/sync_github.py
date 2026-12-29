@@ -65,10 +65,7 @@ def check_checkout():
     return email
 
 
-def check_outgoing():
-    check_checkout()
-    fetch_main()
-    head = git("rev-parse", "HEAD")
+def check_commit_emails(head):
     # Use the original author and committer emails, including those on merge commits.
     history = git("log", "--no-show-signature", "--format=%h%x00%ae%x00%ce", f"{ORIGIN_MAIN}..{head}")
     if not history:
@@ -83,6 +80,12 @@ def check_outgoing():
     print(f"Verified GitHub noreply for all outgoing commits through {head[:12]} ({len(commits)} total).")
 
 
+def check_outgoing():
+    check_checkout()
+    fetch_main()
+    check_commit_emails(git("rev-parse", "HEAD"))
+
+
 def sync(number):
     email = check_checkout()
     pull = read_pull(number)
@@ -95,6 +98,7 @@ def sync(number):
         if pull["head"]["sha"] != head:
             raise ValueError("The checked-out commit differs from the pull request head.")
         fetch_main()
+        check_commit_emails(head)
         output(
             "gh", "pr", "merge", str(number), "--repo", f"github.com/{REPO}", "--merge",
             "--author-email", email, "--match-head-commit", head,
