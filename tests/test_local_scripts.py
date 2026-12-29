@@ -702,6 +702,58 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
         self.assertFalse(Path(options["cwd"]).exists())
         self.assertFalse((self.root / "backups").exists())
 
+    def test_calculator_check_uses_only_active_web_files_and_the_callers_python(self):
+        files = self.create_dashboard()
+        (self.root / "web/dist/assets/index-old.js").write_bytes(b"old bundle")
+        (self.root / ".env").write_bytes(b"private settings")
+        private = {"STUDIO_PASSWORD": "private", "GOOGLE_APPLICATION_CREDENTIALS": "private",
+                   "DATABASE_URL": "private", "OFFLINE_BROWSER_BASE": "http://127.0.0.1:8788"}
+        browser = str(self.workspace / "custom chrome.exe")
+        with (
+            patch.dict(os.environ, {**private, "OFFLINE_CHROMIUM": browser, "GPU_REAL_ENABLED": "1"}),
+            patch.object(sys, "argv", ["update_standalone.py", "--verify-calculator", "--install-dir", str(self.root)]),
+            patch.object(self.updater, "check_installation"),
+            patch.object(self.updater, "build_update") as build,
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
+        ):
+            self.updater.main()
+        build.assert_not_called()
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], sys.executable)
+        self.assertIn(str(ROOT / "scripts/offline_compute_browser_check.py"), command)
+        self.assertCountEqual(command[command.index("--installed") + 1:],
+                              [str(self.root / name) for name in files if name.startswith("web/dist/")])
+        options = run.call_args.kwargs
+        self.assertTrue(private.keys().isdisjoint(options["env"]))
+        self.assertEqual(options["env"]["GPU_REAL_ENABLED"], "0")
+        self.assertEqual(options["env"]["OFFLINE_CHROMIUM"], browser)
+        self.assertFalse(Path(options["cwd"]).exists())
+        self.assertFalse((self.root / "backups").exists())
+
+    def test_calculator_check_propagates_browser_failure_and_rejects_older_dashboards(self):
+        files = self.create_dashboard()
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run:
+            with self.assertRaisesRegex(RuntimeError, "calculator check failed"):
+                self.updater.verify_calculator(self.root)
+            self.assertFalse(Path(run.call_args.kwargs["cwd"]).exists())
+            script = "web/dist/assets/index-active.js"
+            (self.root / script).write_bytes(files[script].replace(b"cu-planner", b""))
+            with self.assertRaisesRegex(self.updater.DashboardUpdateNeeded, "CU calculator"):
+                self.updater.verify_calculator(self.root)
+            run.assert_called_once()
+
+    def test_calculator_check_cannot_be_combined_with_other_modes(self):
+        for other in ("--check", "--verify-dashboard", "--backup-tools"):
+            with (
+                self.subTest(other=other),
+                patch.object(sys, "argv", ["update_standalone.py", "--verify-calculator", other]),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as error,
+            ):
+                self.updater.main()
+            self.assertEqual(error.exception.code, 2)
+
     def test_failed_dashboard_verification_restores_old_page_and_removes_new_assets(self):
         previous = self.create_dashboard()
         index = self.updater.WEB_INDEX

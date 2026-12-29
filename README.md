@@ -68,7 +68,7 @@ py -3.11 scripts\update_standalone.py
 
 The updater checks the package's original dependency lock and builds the dashboard in a temporary directory. Before replacing existing files, it saves them in `backups/standalone-code-*.zip` and compares the archived contents with the originals. Use the [data backup launcher](#back-up-local-data) separately to save your database and local media.
 
-The updater then runs the offline verification below. If verification fails after files change, it restores the previous files and removes newly installed files. Check the reported recovery status before restarting. After a successful update, open Studio with `start.bat` and go to **Compute → Studio usage and budgets**.
+The updater then runs the [dashboard check](#verify-the-installed-dashboard). If verification fails after files change, it restores the previous files and removes newly installed files. Check the reported recovery status before restarting. After a successful update, open Studio with `start.bat` and go to **Compute (算力)**. The [CU calculator](#estimate-a-colab-session) is in the Colab balance card. Rolling estimates appear under **Studio usage and budgets**.
 
 ### Verify the installed dashboard
 
@@ -81,6 +81,26 @@ py -3.11 scripts\update_standalone.py --verify-dashboard
 The check uses Studio's bundled Python to request the installed page, JavaScript, and stylesheets through an in-process test client. It verifies the 24-hour and 31-day totals before and after adding sample records. It also checks that a blank rate leaves the estimates unavailable and that simulated jobs and other users' records stay out of the totals.
 
 The test uses temporary credentials and an in-memory database. It leaves your settings and data unchanged, blocks external requests, and consumes no Colab credits. A failed check exits with a nonzero status. Running this command alone never applies an update.
+
+### Test the installed CU calculator
+
+This optional check uses Python 3.11+ and Playwright. Skip setup if you have the [source test environment](#local-verification). In a fresh checkout, you can install just the browser tools without building Studio.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --no-cache-dir "playwright>=1.50"
+```
+
+Point `OFFLINE_CHROMIUM` at Chrome or Edge and run the check. Omit the first line if Playwright's Chromium is installed.
+
+```powershell
+$env:OFFLINE_CHROMIUM = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+.\.venv\Scripts\python.exe scripts\update_standalone.py --verify-calculator
+```
+
+Studio can stay closed. The check opens the installed page and its active scripts and styles in an offline browser with a temporary profile. It simulates login and account balances, checks the [90-minute example](#estimate-a-colab-session), and tests zero balances, failed refreshes, account changes, and phone and desktop layouts.
+
+Look for **PASS**. A failed check exits with a nonzero status. The command leaves your settings and data untouched, skips the frontend build, and spends no credits. Run it separately from `--check` and `--verify-dashboard`, which work without Playwright.
 
 ### Bundled cryptography and Pillow
 

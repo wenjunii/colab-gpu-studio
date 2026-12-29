@@ -18,6 +18,14 @@ The dashboard updater verifies the installed web files and rolling totals automa
 py -3.11 scripts\update_standalone.py --verify-dashboard
 ```
 
+To test the installed CU calculator with simulated balances, [set up Playwright](../README.md#test-the-installed-cu-calculator) and run this separate check. Studio can stay closed.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\update_standalone.py --verify-calculator
+```
+
+Set `OFFLINE_CHROMIUM` to the path of an existing Chrome or Edge executable if needed.
+
 The desktop shortcut starts or reopens the standalone app at `http://127.0.0.1:8788/`. Its access password is the `STUDIO_PASSWORD` value in the installed app's private `.env`.
 
 ## Google Drive and Colab
