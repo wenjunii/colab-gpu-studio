@@ -25,6 +25,7 @@ BALANCES = {
 
 def check_compute(base):
     offline = fail_refresh = fail_usage = False
+    balances = BALANCES.copy()
     credit_reads = []
     usage = {
         "daily_limit": 10,
@@ -63,7 +64,7 @@ def check_compute(base):
         if fail_refresh:
             route.fulfill(status=502, json={"error": {"message": "模拟：余额查询失败"}})
         else:
-            route.fulfill(json={"data": {**BALANCES[account], "checked_at": time.time()}})
+            route.fulfill(json={"data": {**balances[account], "checked_at": time.time()}})
 
     def studio_usage(route):
         assert route.request.method == "GET"
@@ -106,9 +107,29 @@ def check_compute(base):
             expect(budget.get_by_text("12.25 CU", exact=True)).to_be_visible()
             expect(budget.get_by_text("19.00 CU", exact=True)).to_have_count(0)
             expect(page.get_by_text("2.50 CU", exact=True)).to_be_visible()
+            planner = card.locator("#cu-planner")
+            toggle = planner.locator("summary")
+            rate = planner.get_by_label("费率（CU/小时）")
+            duration = planner.get_by_label("计划时长（分钟）")
+            manual = planner.get_by_label("手动余额（CU，可选）")
+            quote = planner.get_by_role("status", name="CU 估算结果")
+            toggle.click()
+            expect(rate).to_have_value("60")
+            rate.fill("2.5")
+            duration.fill("90")
+            expect(quote.get_by_text("3.75 CU", exact=True)).to_be_visible()
+            expect(quote.get_by_text("预计剩余")).to_have_count(0)
+            manual.fill("5")
+            expect(quote.get_by_text("1.25 CU", exact=True)).to_be_visible()
+            expect(quote.get_by_text("2 小时", exact=True)).to_be_visible()
             for width in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                assert planner.evaluate("el => el.scrollWidth <= el.clientWidth"), width
+            duration.fill("0")
+            expect(quote).to_contain_text("正整数分钟数")
+            expect(quote).not_to_contain_text("3.75 CU")
+            duration.fill("90")
 
             usage.update(daily_estimated_units=0, monthly_estimated_units=102)
             refresh_usage.click()
@@ -126,6 +147,7 @@ def check_compute(base):
             expect(budget.get_by_role("alert")).to_have_count(0)
             expect(budget.get_by_role("meter")).to_have_count(0)
             expect(budget.get_by_text("100 CU", exact=True)).to_be_visible()
+            expect(rate).to_have_value("2.5")
 
             page.get_by_role("button", name="打开设置").click()
             summary = page.locator("section").filter(has=page.get_by_role("heading", name="Studio 日预算"))
@@ -140,25 +162,45 @@ def check_compute(base):
             button.click()
             expect(card.get_by_text("未提供", exact=True)).to_be_visible()
             expect(card.get_by_text("Colab Pro", exact=True)).to_be_visible()
+            toggle.click()
+            manual.fill("15")
+            expect(quote).to_contain_text("15 分钟")
             picker.select_option("cli-test")
             expect(card.get_by_text("Colab Pro", exact=True)).to_have_count(0)
+            toggle.click()
+            expect(manual).to_have_value("")
             button.click()
             expect(card.get_by_text("0.00 CU", exact=True)).to_be_visible()
+            expect(manual).to_have_count(0)
+            expect(quote).to_contain_text("余额不足")
+            expect(quote).to_contain_text("0 分钟")
 
+            balances["cli-test"] = {"balance": 95, "plan": "Pro"}
+            button.click()
+            expect(quote).to_contain_text("1 小时 35 分钟")
+            expect(quote).to_contain_text("35.00 CU")
             fail_refresh = True
             button.click()
             expect(card.get_by_role("alert")).to_have_text("模拟：余额查询失败")
-            expect(card.get_by_text("0.00 CU", exact=True)).to_have_count(0)
+            expect(card.get_by_text("95.00 CU", exact=True)).to_have_count(0)
+            expect(quote).not_to_contain_text("35.00 CU")
+            expect(manual).to_have_value("")
             for width in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
 
             offline = True
+            usage.update(unit_rate=None)
             page.reload()
             compute.click()
             expect(card.get_by_text("离线模式下无法查询余额。")).to_be_visible(timeout=LOGIN_TIMEOUT_MS)
             expect(button).to_have_count(0)
-            assert credit_reads == ["web-test", "cli-test", "cli-test"], credit_reads
+            toggle.click()
+            expect(rate).to_have_value("")
+            rate.fill("3")
+            manual.fill("0.01")
+            expect(quote).to_contain_text("不足 1 分钟")
+            assert credit_reads == ["web-test", "cli-test", "cli-test", "cli-test"], credit_reads
             assert not external_requests and not page_errors, (external_requests, page_errors)
         finally:
             browser.close()
@@ -178,7 +220,7 @@ def main():
         raise SystemExit("OFFLINE_BROWSER_BASE must be the loopback URL for the mock server")
     report = check_compute(base)
     (evidence_dir() / "compute-browser-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("PASS: Compute account selection, balance display, budgets, offline mode and layouts")
+    print("PASS: Compute account selection, balance display, CU planner, budgets, offline mode and layouts")
 
 
 if __name__ == "__main__":

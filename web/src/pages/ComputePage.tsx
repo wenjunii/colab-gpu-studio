@@ -91,7 +91,7 @@ export function ComputePage({
         </div>
       </Card>
 
-      <ColabCreditsCard accounts={accounts} offline={settings?.offline_mode === true} />
+      <ColabCreditsCard accounts={accounts} offline={settings?.offline_mode === true} unitRate={usage?.unit_rate} />
 
       <Card
         icon={<Gauge size={17} strokeWidth={1.6} aria-hidden />}

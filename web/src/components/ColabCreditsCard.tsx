@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Cloud, RefreshCw } from 'lucide-react';
 import type { GpuAccount } from './AccountDirectory';
 import { Card } from './ui';
+import { CuPlanner } from './CuPlanner';
 import { isColabAccountQueryable } from '../lib/colab-check';
 import { apiMessage, getColabCredits, type ColabCredits } from '../lib/gpu-api';
 import { cuNumber, formatDateTime } from '../lib/ui-helpers';
@@ -13,7 +14,11 @@ type CreditCheck = {
   error?: string;
 };
 
-export function ColabCreditsCard({ accounts, offline }: { accounts: GpuAccount[]; offline: boolean }) {
+export function ColabCreditsCard({ accounts, offline, unitRate }: {
+  accounts: GpuAccount[];
+  offline: boolean;
+  unitRate?: number | null;
+}) {
   const [selectedAccount, setSelectedAccount] = useState('');
   const [pending, setPending] = useState(false);
   const [check, setCheck] = useState<CreditCheck | null>(null);
@@ -75,6 +80,7 @@ export function ColabCreditsCard({ accounts, offline }: { accounts: GpuAccount[]
           {current?.error && <p className="status error" role="alert">{current.error}</p>}
         </>
       )}
+      <CuPlanner key={offline ? 'offline' : accountId} balance={offline ? null : current?.result?.balance} unitRate={unitRate} />
       <p className="muted small"><a href="https://colab.research.google.com/" target="_blank" rel="noreferrer">打开 Google Colab</a></p>
     </Card>
   );
