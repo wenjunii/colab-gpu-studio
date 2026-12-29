@@ -187,6 +187,13 @@
 .budgetRow strong { color: var(--text); font-size: 1rem; }
 .progress[data-reached="true"] span { background: var(--danger); }
 .budgetWarning { color: var(--danger); }
+.planner { scroll-margin-bottom: calc(var(--nav-h) + var(--safe-b) + 12px); }
+.plannerResults {
+  display: grid; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--card-2);
+  color: var(--text-2); font-size: 0.84rem; font-variant-numeric: tabular-nums;
+}
+.plannerResults > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.plannerResults strong { font-size: 0.95rem; overflow-wrap: anywhere; }
 .progress[data-indeterminate="true"] span { width: 35%; animation: slide 1.3s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .cardActions { display: flex; gap: 8px; }

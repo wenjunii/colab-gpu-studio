@@ -632,7 +632,9 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
                 b'<script type="module" src="/assets/index-active.js"></script>'
                 b'<link rel="stylesheet" href="/assets/index-active.css">'
             ),
-            "web/dist/assets/index-active.js": b"/api/gpu/compute/credits? daily_estimated_units monthly_estimated_units",
+            "web/dist/assets/index-active.js": (
+                b"/api/gpu/compute/credits? daily_estimated_units monthly_estimated_units cu-planner"
+            ),
             "web/dist/assets/index-active.css": b"body {}",
             "api/app/compute_routes.py": b'@router.get("/compute/credits")',
             "api/app/main.py": b"daily_estimated_units monthly_estimated_units",
@@ -653,7 +655,7 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
         ):
             self.updater.main()
             build.assert_not_called()
-        self.assertIn("Detected the Colab balance check and rolling CU estimates", self.output.getvalue())
+        self.assertIn("Detected the Colab balance check, rolling CU estimates and CU calculator", self.output.getvalue())
         self.assertEqual({p.relative_to(self.root).as_posix(): p.read_bytes()
                           for p in self.root.rglob("*") if p.is_file()}, files)
 
@@ -662,6 +664,7 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
         script = "web/dist/assets/index-active.js"
         (self.root / "web/dist/assets/index-unused.js").write_bytes(files[script])
         for name, content, expected in (
+            (script, files[script].replace(b"cu-planner", b""), "CU calculator"),
             (script, b"/api/gpu/compute/credits? monthly_estimated_units", "rolling CU estimates"),
             ("api/app/main.py", b"daily_estimated_units", "rolling CU estimates"),
             ("api/app/compute_routes.py", b"", "Colab balance check"),
@@ -674,7 +677,9 @@ class WindowsStandaloneUpdateTests(unittest.TestCase):
                 (self.root / name).write_bytes(files[name])
 
     def test_verify_dashboard_runs_an_isolated_check_without_updating(self):
-        self.create_dashboard()
+        files = self.create_dashboard()
+        script = "web/dist/assets/index-active.js"
+        (self.root / script).write_bytes(files[script].replace(b"cu-planner", b""))
         private = {"STUDIO_PASSWORD": "private", "DATABASE_URL": "private", "GOOGLE_APPLICATION_CREDENTIALS": "private"}
         with (
             patch.dict(os.environ, private),

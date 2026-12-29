@@ -10,7 +10,7 @@ py -3.11 scripts\update_standalone.py --backup-tools --check
 py -3.11 scripts\update_standalone_runtime.py --check
 ```
 
-The first check reports whether the dashboard files include the Colab balance check and rolling CU estimates. A compatible installation can still need an update. Follow the [Windows update instructions](../README.md#update-the-windows-standalone-app) to apply each update separately.
+The first check looks for the Colab balance check, rolling CU estimates, and the [CU calculator](../README.md#estimate-a-colab-session). If only the calculator is missing, apply the [credits dashboard update](../README.md#credits-dashboard). The bundled Python libraries and backup tools have separate updaters.
 
 The dashboard updater verifies the installed web files and rolling totals automatically. To [repeat that check offline](../README.md#verify-the-installed-dashboard), run the following command from the checkout. It uses sample records and works with a blank `GPU_UNIT_RATE` in the installed app.
 

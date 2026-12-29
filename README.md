@@ -27,6 +27,14 @@ Use the desktop shortcut or run `%USERPROFILE%\Apps\Colab-GPU-Studio\start.bat`.
 
 If the balance check asks you to reconnect, open **Settings (设置) → Google accounts (Google 账号)** and choose **Reauthorize (重新授权)** or **Authorize (授权)** on the **Colab** row. Sign in to the same Google account, then return to **Compute → Check balance**.
 
+### Estimate a Colab session
+
+On **Compute (算力)**, open **CU calculator (CU 用量计算器)** in the Colab balance card. Enter the hourly CU rate and planned minutes. If Studio has a per-minute `GPU_UNIT_RATE`, the calculator multiplies it by 60 to fill in the hourly rate. Editing the estimate leaves your settings and budgets unchanged.
+
+Choose **Check balance** to use the selected account's reported CU. If Google gives only a plan, or you're offline, enter a balance manually. You can also leave it blank to see just the estimated cost. Switching accounts or leaving Compute clears the inputs.
+
+For example, 90 minutes at 2.5 CU per hour costs an estimated **3.75 CU**. With 5 CU, the calculator shows 1.25 CU left and two hours of total runtime from the starting balance. It flags any shortfall and rounds available time down to whole minutes. Estimates assume a constant rate and exclude Studio budgets and runtime caps. Using the calculator alone makes no Google requests and spends no credits.
+
 ### Track Studio usage
 
 On **Compute → Studio usage and budgets (Studio 用量与预算)**, compare estimated compute units (CU) for the last 24 hours and 31 days with the daily and monthly limits. These rolling totals use completed usage records across your Studio accounts and exclude simulated jobs. Active reservations can also affect whether Studio accepts a new job.
@@ -50,7 +58,7 @@ Pulling changes from GitHub leaves the installed Windows app unchanged. From a G
 py -3.11 scripts\update_standalone.py --check
 ```
 
-The quick check inspects the web files and API code. **Dashboard update available** means that a feature or file is missing. If the check detects both features, you can [verify the installed dashboard](#verify-the-installed-dashboard) without rebuilding it.
+The quick check inspects the active web files and API code for balance queries, rolling CU estimates, and the CU calculator. **Dashboard update available** identifies missing features. You can still [verify the installed rolling dashboard](#verify-the-installed-dashboard) before adding the calculator.
 
 To apply the update, stop Studio and run the following command with Node.js and npm installed. For a custom installation, add `--install-dir` followed by the same installation path to each command.
 
@@ -213,7 +221,7 @@ For a quick Windows check, run the setup and launcher tests and the frontend con
 npm.cmd --prefix web run test:contract
 ```
 
-Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel, rolling budget meters, and refresh behavior in Chromium with simulated replies.
+Use `--compute` to verify the Compute page on Windows. It runs the account and launcher tests, builds and tests the frontend, and checks the balance panel, CU calculator, rolling budget meters, and refresh behavior in Chromium with simulated replies.
 
 ```powershell
 py -3.11 scripts\setup_source.py --test
