@@ -1,13 +1,19 @@
 """Check Compute in a real browser using simulated account and balance replies."""
 
+import argparse
 import json
 import os
 import re
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from offline_helpers import browser_launch_options, evidence_dir
-from playwright.sync_api import expect, sync_playwright
+
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ModuleNotFoundError as exc:
+    raise SystemExit("Run this check with the checkout's Python test environment (Playwright required).") from exc
 
 VIEWPORTS = (360, 390, 1440)
 # Initial settings and account lists wait for the other login requests to settle.
@@ -23,7 +29,7 @@ BALANCES = {
 }
 
 
-def check_compute(base):
+def check_compute(base, *, installed=None):
     offline = fail_refresh = fail_usage = False
     balances = BALANCES.copy()
     credit_reads = []
@@ -37,16 +43,31 @@ def check_compute(base):
         "actual_units": 2.5,
     }
     external_requests = []
+    loaded = set()
     page_errors = []
     options = browser_launch_options()
     options["args"] = [*options.get("args", []), "--no-proxy-server", "--disable-background-networking"]
 
     def restrict_to_demo(route):
-        if route.request.url.startswith(base + "/"):
-            route.continue_()
-        else:
-            external_requests.append(route.request.url)
-            route.abort()
+        request = route.request
+        if request.url.startswith(base + "/"):
+            if installed is None:
+                return route.continue_()
+            # The installed page has no server. Serve only the selected files and mock login data.
+            path = urlsplit(request.url).path
+            if request.method == "GET" and path in installed:
+                loaded.add(path)
+                return route.fulfill(path=installed[path])
+            if request.method == "POST" and path == "/api/auth/login":
+                return route.fulfill(json={"data": {"access_token": "mock-local-only"}})
+            if request.method == "GET" and path == "/api/gpu/auth/google/config":
+                return route.fulfill(json={"data": {"configured": False}})
+            if request.method == "GET" and path in {
+                "/api/gpu/projects", "/api/gpu/models", "/api/gpu/workflows", "/api/gpu/presets", "/api/gpu/instances",
+            }:
+                return route.fulfill(json={"data": []})
+        external_requests.append(request.url)
+        route.abort()
 
     def settings(route):
         route.fulfill(json={"data": {
@@ -76,7 +97,9 @@ def check_compute(base):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(**options)
         try:
-            context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+            context = browser.new_context(
+                viewport={"width": 390, "height": 844}, service_workers="block", offline=installed is not None,
+            )
             context.route("**/*", restrict_to_demo)
             page = context.new_page()
             page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -202,6 +225,8 @@ def check_compute(base):
             expect(quote).to_contain_text("不足 1 分钟")
             assert credit_reads == ["web-test", "cli-test", "cli-test", "cli-test"], credit_reads
             assert not external_requests and not page_errors, (external_requests, page_errors)
+            if installed is not None:
+                assert loaded == set(installed), f"Files not loaded: {set(installed) - loaded}"
         finally:
             browser.close()
 
@@ -215,6 +240,14 @@ def check_compute(base):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--installed", nargs="+", type=Path, help="Active web files from the standalone updater")
+    args = parser.parse_args()
+    if args.installed:
+        files = {"/" if path.name == "index.html" else "/assets/" + path.name: path for path in args.installed}
+        check_compute("https://studio.invalid", installed=files)
+        print("PASS: Installed CU calculator, simulated balances, rolling budgets and layouts verified offline.")
+        return
     base = os.environ.get("OFFLINE_BROWSER_BASE", "http://127.0.0.1:18788").rstrip("/")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", base) or not 1024 <= urlsplit(base).port <= 65535:
         raise SystemExit("OFFLINE_BROWSER_BASE must be the loopback URL for the mock server")

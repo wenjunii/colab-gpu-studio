@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -120,6 +121,16 @@ def dashboard_files(root, *, require_planner=True):
     return (*BACKEND_FILES, *assets, WEB_INDEX)
 
 
+def verification_env(scratch, *, browser=False):
+    """Keep Studio configuration and Google credentials out of the child process."""
+    allowed = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH"}
+    if browser:
+        allowed.update({"APPDATA", "LOCALAPPDATA", "USERPROFILE", "OFFLINE_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH"})
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch, STUDIO_OFFLINE_TEST="1", GPU_REAL_ENABLED="0")
+    return env
+
+
 def verify_dashboard(root, *, require_planner=True):
     """Run the installed API in isolation with the package's own interpreter."""
     files = dashboard_files(root, require_planner=require_planner)
@@ -127,18 +138,29 @@ def verify_dashboard(root, *, require_planner=True):
     packages = install_path(root, "runtime/site-packages")
     pages = [name for name in files if name.startswith("web/dist/")]
     with tempfile.TemporaryDirectory(prefix="studio-dashboard-check-") as scratch:
-        # Do not pass the user's Studio configuration or Google credentials to the test process.
-        env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH"}}
-        env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch, STUDIO_OFFLINE_TEST="1", GPU_REAL_ENABLED="0")
         result = subprocess.run(
             [str(python), "-I", "-B", "-X", "utf8", str(ROOT / "scripts/standalone_dashboard_check.py"),
              str(root), str(packages), *pages],
-            cwd=scratch, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60,
+            cwd=scratch, env=verification_env(scratch), stdin=subprocess.DEVNULL,
+            capture_output=True, encoding="utf-8", timeout=60,
         )
     if result.returncode or result.stdout.strip() != "DASHBOARD_OK":
         detail = result.stderr.strip().splitlines()[-1:] or ["No successful result."]
         raise RuntimeError(f"Offline dashboard verification failed. {detail[0]}")
     print("Verified installed web files, missing-rate behavior, and rolling 24-hour and 31-day CU estimates offline.")
+
+
+def verify_calculator(root):
+    """Use the checkout's test environment to exercise only the active installed web files."""
+    pages = [str(install_path(root, name)) for name in dashboard_files(root) if name.startswith("web/dist/")]
+    with tempfile.TemporaryDirectory(prefix="studio-calculator-check-") as scratch:
+        result = subprocess.run(
+            [sys.executable, "-E", "-s", "-B", "-X", "utf8", str(ROOT / "scripts/offline_compute_browser_check.py"),
+             "--installed", *pages],
+            cwd=scratch, env=verification_env(scratch, browser=True), stdin=subprocess.DEVNULL, timeout=120,
+        )
+    if result.returncode:
+        raise RuntimeError("Installed CU calculator check failed. See the browser check output above.")
 
 
 def build_update(stage, revision):
@@ -339,14 +361,19 @@ def main():
     parser.add_argument("--install-dir", type=Path, default=Path.home() / "Apps/Colab-GPU-Studio")
     parser.add_argument("--backup-tools", action="store_true", help="Update the backup launcher and recovery tools.")
     parser.add_argument("--check", action="store_true", help="Inspect installed features without building or updating.")
-    parser.add_argument("--verify-dashboard", action="store_true", help="Test the installed CU dashboard offline.")
+    verify = parser.add_mutually_exclusive_group()
+    verify.add_argument("--verify-dashboard", action="store_true", help="Test the installed dashboard API offline.")
+    verify.add_argument("--verify-calculator", action="store_true", help="Test the installed CU calculator in Playwright.")
     args = parser.parse_args()
-    if args.verify_dashboard and (args.check or args.backup_tools):
-        parser.error("Use --verify-dashboard separately from --check and --backup-tools.")
+    if (args.verify_dashboard or args.verify_calculator) and (args.check or args.backup_tools):
+        parser.error("Run verification separately from --check and --backup-tools.")
     if os.name != "nt":
         parser.error("This updater runs on Windows.")
     root = args.install_dir.resolve(strict=True)
     check_installation(root)
+    if args.verify_calculator:
+        verify_calculator(root)
+        return
     if args.verify_dashboard:
         # Older rolling dashboards can still run the API checks before updating.
         verify_dashboard(root, require_planner=False)
